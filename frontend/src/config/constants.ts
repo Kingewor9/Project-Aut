@@ -1,12 +1,15 @@
 /** Application-wide constants. */
-const configuredApiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? '').replace(
-  /\/+$/,
-  ''
-);
+const configuredApiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? '')
+  .trim()
+  .replace(/\/+$/, '');
+const normalizedApiBaseUrl =
+  configuredApiBaseUrl && !/^https?:\/\//i.test(configuredApiBaseUrl)
+    ? `https://${configuredApiBaseUrl}`
+    : configuredApiBaseUrl;
 
-export const API_BASE_URL = configuredApiBaseUrl.endsWith('/api/v1')
-  ? configuredApiBaseUrl
-  : `${configuredApiBaseUrl}/api/v1`;
+export const API_BASE_URL = normalizedApiBaseUrl.endsWith('/api/v1')
+  ? normalizedApiBaseUrl
+  : `${normalizedApiBaseUrl}/api/v1`;
 
 export function resolveApiAssetUrl(path: string): string {
   if (/^https?:\/\//i.test(path)) return path;
