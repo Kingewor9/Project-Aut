@@ -9,11 +9,12 @@ from typing import Optional
 from bson import ObjectId
 
 from app.config.plans import get_plan, PLANS, DEFAULT_PLAN_ID, Plan
+from app.config.settings import settings
 from app.db.mongo import get_db
 from app.models.subscription import SubscriptionModel, SubscriptionStatus
 
 
-async def get_subscription(user_id: str) -> SubscriptionModel:
+async def get_subscription(user_id: str, telegram_id: int | None = None) -> SubscriptionModel:
     """
     Return the user's subscription. Creates a free plan record if none exists.
     """
@@ -36,6 +37,15 @@ async def get_subscription(user_id: str) -> SubscriptionModel:
         upsert=True,
         return_document=True,
     )
+    plan_access = settings.telegram_plan_access
+    if plan_access:
+        if telegram_id is None:
+            user = await db.users.find_one({"_id": ObjectId(user_id)}, {"telegram_id": 1})
+            telegram_id = user.get("telegram_id") if user else None
+        configured_plan = plan_access.get(telegram_id)
+        if configured_plan and not doc.get("stars_invoice_id"):
+            doc["plan_id"] = configured_plan
+            doc["status"] = SubscriptionStatus.ACTIVE
     return _doc_to_model(doc)
 
 

@@ -19,7 +19,7 @@ router = APIRouter(prefix="/subscriptions", tags=["subscriptions"])
 
 @router.get("/me", response_model=SubscriptionResponse)
 async def get_my_subscription(current_user: UserModel = Depends(get_current_user)):
-    sub = await subscription_service.get_subscription(str(current_user.id))
+    sub = await subscription_service.get_subscription(str(current_user.id), current_user.telegram_id)
     plan = get_plan(sub.plan_id)
     return SubscriptionResponse(
         plan_id=sub.plan_id,
@@ -38,7 +38,7 @@ async def get_my_subscription(current_user: UserModel = Depends(get_current_user
 
 @router.get("/plans", response_model=AllPlansResponse)
 async def get_all_plans(current_user: UserModel = Depends(get_current_user)):
-    sub = await subscription_service.get_subscription(str(current_user.id))
+    sub = await subscription_service.get_subscription(str(current_user.id), current_user.telegram_id)
     plans = [
         PlanResponse(
             id=p.id,

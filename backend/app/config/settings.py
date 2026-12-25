@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     telegram_mini_app_url: str = ""
     telegram_support_username: str = "automata_support"
     telegram_announce_channel: str = "https://t.me/automata_tg"
+    starter_telegram_ids: str = ""
+    pro_telegram_ids: str = ""
+    agency_telegram_ids: str = ""
 
     # Gemini AI
     gemini_api_key: str = ""
@@ -53,6 +56,28 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.app_env == "production"
+
+    @property
+    def telegram_plan_access(self) -> dict[int, str]:
+        """Map configured Telegram user IDs to their complimentary plan."""
+        access: dict[int, str] = {}
+        for plan_id, configured_ids in (
+            ("starter", self.starter_telegram_ids),
+            ("pro", self.pro_telegram_ids),
+            ("agency", self.agency_telegram_ids),
+        ):
+            for value in configured_ids.split(","):
+                value = value.strip()
+                if not value:
+                    continue
+                if not value.isdecimal() or int(value) <= 0:
+                    raise ValueError(f"Invalid Telegram user ID in {plan_id.upper()}_TELEGRAM_IDS: {value}")
+                telegram_id = int(value)
+                existing_plan = access.get(telegram_id)
+                if existing_plan and existing_plan != plan_id:
+                    raise ValueError(f"Telegram user ID {telegram_id} is configured for multiple plans")
+                access[telegram_id] = plan_id
+        return access
 
 
 settings = Settings()
