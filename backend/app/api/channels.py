@@ -8,6 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 
 from app.api.deps import get_current_user
+from app.config.plans import get_post_character_limit
+from app.config.settings import settings
 from app.models.user import UserModel
 from app.schemas.channel import (
     ChannelCreateRequest,
@@ -31,7 +33,6 @@ from app.services import telegram_bot_service
 from app.services.ai.base import GenerationRequest
 from app.services.ai.prompt_builder import build_style_analysis_prompt, writing_dna_instructions
 from app.services.subscription_service import get_user_plan
-from app.config.settings import settings
 
 logger = logging.getLogger(__name__)
 
@@ -127,6 +128,13 @@ async def save_brain(
     body: BrainOnboardingRequest,
     current_user: UserModel = Depends(get_current_user),
 ):
+    plan = await get_user_plan(str(current_user.id))
+    selected_limit = body.writing_dna.post_length_characters
+    if selected_limit is not None and get_post_character_limit(plan, selected_limit) != selected_limit:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Your plan allows post lengths up to {plan.max_post_characters} characters",
+        )
     channel = await channel_service.save_brain(channel_id, str(current_user.id), body)
     return _to_response(channel)
 
@@ -265,7 +273,7 @@ async def test_generation(
             cta_library=[cta.instruction or cta.destination_url or cta.type for cta in channel.brain.ctas],
             rules=rules,
             goals=", ".join(channel.brain.conversion_goals) or channel.brain.goals or "Engage the audience",
-            max_post_characters=plan.max_post_characters,
+            max_post_characters=get_post_character_limit(plan, dna.post_length_characters),
             extra_instructions=body.context or dna.advanced_instructions or "",
         ))
     except Exception as exc:

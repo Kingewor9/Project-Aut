@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { channelsApi } from '@/api/channels';
 import { subscriptionsApi } from '@/api/subscriptions';
+import { usePlan } from '@/hooks/usePlan';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
 import type {
@@ -21,6 +22,12 @@ const WRITING_STYLES = ['Short and punchy', 'Detailed and educational', 'Storyte
 const FORMATTING = ['Short paragraphs', 'Headings', 'Bullet points', 'Numbered lists', 'Bold text', 'Quotes', 'Questions', 'Separators'];
 const CONTENT_TYPES = ['Educational', 'Tips', 'News / update', 'Story', 'Engagement', 'Question', 'Poll', 'Promotional', 'Announcement'];
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+const POST_LENGTH_OPTIONS = [
+  { characters: 750, plan: 'Free' },
+  { characters: 1500, plan: 'Starter' },
+  { characters: 2500, plan: 'Pro' },
+  { characters: 4000, plan: 'Agency' },
+] as const;
 
 const emptyAudience: ChannelAudience = { interests: [] };
 const emptyRules: ChannelRules = { always_do: [], never_do: [], forbidden_topics: [], forbidden_words: [] };
@@ -46,6 +53,7 @@ function listToCsv(value: string[]) {
 export default function ChannelOnboardingPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { subscription, isLoading: isPlanLoading, error: planError } = usePlan();
   const [channel, setChannel] = React.useState<Channel | null>(null);
   const [step, setStep] = React.useState(0);
   const [isLoading, setIsLoading] = React.useState(true);
@@ -101,6 +109,21 @@ export default function ChannelOnboardingPage() {
   const updateAudience = (patch: Partial<ChannelAudience>) => setIdentity((current) => ({ ...current, audience: { ...current.audience, ...patch } }));
   const updateRules = (patch: Partial<ChannelRules>) => setIdentity((current) => ({ ...current, rules: { ...current.rules, ...patch } }));
   const updateDNA = (patch: Partial<WritingDNA>) => setBrain((current) => ({ ...current, writing_dna: { ...current.writing_dna, ...patch } }));
+  const planCharacterLimit = subscription?.max_post_characters ?? null;
+
+  React.useEffect(() => {
+    if (!channel || planCharacterLimit === null) return;
+    setBrain((current) => {
+      const savedLimit = current.writing_dna.post_length_characters;
+      const selectedLimit = savedLimit ?? 750;
+      const availableLimit = [...POST_LENGTH_OPTIONS].reverse().find(
+        ({ characters }) => characters <= selectedLimit && characters <= planCharacterLimit,
+      )?.characters ?? 750;
+      return savedLimit === availableLimit
+        ? current
+        : { ...current, writing_dna: { ...current.writing_dna, post_length_characters: availableLimit } };
+    });
+  }, [channel, planCharacterLimit]);
 
   const saveStep = async (nextStep: number) => {
     if (!id) return;
@@ -272,7 +295,7 @@ export default function ChannelOnboardingPage() {
 
       <main className="onboarding-body">
         {step === 0 && <IdentityStep channel={channel} identity={identity} updateAudience={updateAudience} updateRules={updateRules} setIdentity={setIdentity} customTopic={customTopic} setCustomTopic={setCustomTopic} />}
-        {step === 1 && <BrainStepWithAnalysis brain={brain} updateDNA={updateDNA} setBrain={setBrain} analyzeStyle={analyzeStyle} isAnalyzingStyle={isAnalyzingStyle} analysisStatus={analysisStatus} remainingAnalyses={remainingAnalyses} purchaseCredits={purchaseCredits} purchasingCredits={purchasingCredits} />}
+        {step === 1 && <BrainStepWithAnalysis brain={brain} updateDNA={updateDNA} setBrain={setBrain} analyzeStyle={analyzeStyle} isAnalyzingStyle={isAnalyzingStyle} analysisStatus={analysisStatus} remainingAnalyses={remainingAnalyses} purchaseCredits={purchaseCredits} purchasingCredits={purchasingCredits} planCharacterLimit={planCharacterLimit} isPlanLoading={isPlanLoading} planError={planError} planName={subscription?.plan_name ?? null} />}
         {step === 2 && <CtaStep cta={cta} setCta={setCta} />}
         {step === 3 && <ActivateStep channel={channel} identity={identity} brain={brain} cta={cta} publishMode={publishMode} setPublishMode={setPublishMode} testPost={testPost} testTopic={testTopic} setTestTopic={setTestTopic} testContext={testContext} setTestContext={setTestContext} testType={testType} setTestType={setTestType} remainingTests={remainingTests} isTesting={isTesting} generateTest={generateTest} sendFeedback={sendFeedback} feedbackStatus={feedbackStatus} isSendingFeedback={isSendingFeedback} purchaseCredits={purchaseCredits} purchasingCredits={purchasingCredits} />}
 
@@ -301,10 +324,10 @@ function IdentityStep({ channel, identity, updateAudience, updateRules, setIdent
   </section>;
 }
 
-function BrainStepWithAnalysis({ brain, updateDNA, setBrain, analyzeStyle, isAnalyzingStyle, analysisStatus, remainingAnalyses, purchaseCredits, purchasingCredits }: { brain: { writing_dna: WritingDNA; content_types: string[] }; updateDNA: (patch: Partial<WritingDNA>) => void; setBrain: React.Dispatch<React.SetStateAction<{ writing_dna: WritingDNA; content_types: string[] }>>; analyzeStyle: () => Promise<void>; isAnalyzingStyle: boolean; analysisStatus: string | null; remainingAnalyses: number | null; purchaseCredits: (usageType: 'test_generation' | 'style_analysis') => Promise<void>; purchasingCredits: 'test_generation' | 'style_analysis' | null }) {
+function BrainStepWithAnalysis({ brain, updateDNA, setBrain, analyzeStyle, isAnalyzingStyle, analysisStatus, remainingAnalyses, purchaseCredits, purchasingCredits, planCharacterLimit, isPlanLoading, planError, planName }: { brain: { writing_dna: WritingDNA; content_types: string[] }; updateDNA: (patch: Partial<WritingDNA>) => void; setBrain: React.Dispatch<React.SetStateAction<{ writing_dna: WritingDNA; content_types: string[] }>>; analyzeStyle: () => Promise<void>; isAnalyzingStyle: boolean; analysisStatus: string | null; remainingAnalyses: number | null; purchaseCredits: (usageType: 'test_generation' | 'style_analysis') => Promise<void>; purchasingCredits: 'test_generation' | 'style_analysis' | null; planCharacterLimit: number | null; isPlanLoading: boolean; planError: string | null; planName: string | null }) {
   const dna = brain.writing_dna;
   return <>
-    <BrainStep brain={brain} updateDNA={updateDNA} setBrain={setBrain} />
+    <BrainStep brain={brain} updateDNA={updateDNA} setBrain={setBrain} planCharacterLimit={planCharacterLimit} isPlanLoading={isPlanLoading} planError={planError} planName={planName} />
     {dna.mode === 'samples' && dna.content_style !== 'quiz_polls' && <section className="style-analysis-panel">
       <div className="style-analysis-panel__heading"><div><span className="eyebrow">Voice profile</span><h2>Analyze my posts</h2><p>We will turn the patterns in your examples into direct writing instructions. You can edit every result before saving.</p></div><Sparkles size={22} /></div>
       <div className="credit-actions">
@@ -327,8 +350,14 @@ function BrainStepWithAnalysis({ brain, updateDNA, setBrain, analyzeStyle, isAna
   </>;
 }
 
-function BrainStep({ brain, updateDNA, setBrain }: { brain: { writing_dna: WritingDNA; content_types: string[] }; updateDNA: (patch: Partial<WritingDNA>) => void; setBrain: React.Dispatch<React.SetStateAction<{ writing_dna: WritingDNA; content_types: string[] }>> }) {
+function BrainStep({ brain, updateDNA, setBrain, planCharacterLimit, isPlanLoading, planError, planName }: { brain: { writing_dna: WritingDNA; content_types: string[] }; updateDNA: (patch: Partial<WritingDNA>) => void; setBrain: React.Dispatch<React.SetStateAction<{ writing_dna: WritingDNA; content_types: string[] }>>; planCharacterLimit: number | null; isPlanLoading: boolean; planError: string | null; planName: string | null }) {
   const dna = brain.writing_dna;
+  const selectPostLength = (value: string) => {
+    const selectedOption = POST_LENGTH_OPTIONS.find(({ characters }) => characters === Number(value));
+    if (selectedOption && planCharacterLimit !== null && selectedOption.characters <= planCharacterLimit) {
+      updateDNA({ post_length_characters: selectedOption.characters });
+    }
+  };
   const updatePoll = (pollIndex: number, update: (poll: QuizPollExample) => QuizPollExample) => {
     setBrain((current) => ({
       ...current,
@@ -474,8 +503,22 @@ function BrainStep({ brain, updateDNA, setBrain }: { brain: { writing_dna: Writi
       <div className="chip-grid">{FORMATTING.map((item) => <Chip key={item} label={item} selected={dna.formatting.includes(item)} onClick={() => updateDNA({ formatting: toggleValue(dna.formatting, item) })} />)}</div>
       <div className="form-grid">
         <label>Emoji usage<select value={dna.emoji_usage ?? ''} onChange={(event) => updateDNA({ emoji_usage: event.target.value })}><option value="">Choose</option><option>None</option><option>Minimal</option><option>Moderate</option><option>Heavy</option></select></label>
-        <label>Post length<select value={dna.post_length ?? ''} onChange={(event) => updateDNA({ post_length: event.target.value })}><option value="">Choose</option><option>Short</option><option>Medium</option><option>Long</option></select></label>
+        <label>Maximum post length<select
+          aria-label="Maximum post length"
+          value={dna.post_length_characters ?? 750}
+          disabled={isPlanLoading || planCharacterLimit === null}
+          onChange={(event) => selectPostLength(event.target.value)}
+        >
+          {POST_LENGTH_OPTIONS.map(({ characters, plan }) => (
+            <option key={characters} value={characters} disabled={planCharacterLimit === null || characters > planCharacterLimit}>
+              {characters.toLocaleString()} characters{characters > 750 ? ` — ${plan} plan` : ''}
+            </option>
+          ))}
+        </select></label>
       </div>
+      <p className="field-group__hint" role={planError ? 'alert' : undefined}>
+        {isPlanLoading ? 'Loading your plan access…' : planError ? `Could not load plan access: ${planError}` : planCharacterLimit === null ? 'Plan access is unavailable.' : `${planName} plan: posts are capped at ${planCharacterLimit.toLocaleString()} characters.`}
+      </p>
     </FieldGroup>
     <FieldGroup title="Content types">
       <div className="chip-grid">{CONTENT_TYPES.map((item) => <Chip key={item} label={item} selected={brain.content_types.includes(item)} onClick={() => setBrain((current) => ({ ...current, content_types: toggleValue(current.content_types, item) }))} />)}</div>

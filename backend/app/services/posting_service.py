@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from bson import ObjectId
 from pymongo.errors import DuplicateKeyError
 
-from app.config.plans import Plan
+from app.config.plans import Plan, get_post_character_limit
 from app.config.settings import settings
 from app.db.mongo import get_db
 from app.models.channel import ChannelModel
@@ -76,7 +76,7 @@ def build_generation_request(channel: ChannelModel, plan: Plan) -> GenerationReq
         ] or brain.cta_library,
         rules=rules,
         goals=", ".join(brain.conversion_goals) or brain.goals or "Engage and grow the audience",
-        max_post_characters=plan.max_post_characters,
+        max_post_characters=get_post_character_limit(plan, dna.post_length_characters),
         extra_instructions=dna.advanced_instructions or "",
     )
 

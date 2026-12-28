@@ -2,11 +2,15 @@ import asyncio
 from datetime import datetime, timezone
 
 import pytest
+from fastapi import HTTPException
 from pydantic import ValidationError
 
+from app.api import channels as channels_api
 from app.api.channels import _writing_dna_instructions
-from app.config.plans import get_plan
+from app.config.plans import get_plan, get_post_character_limit
 from app.models.channel import ChannelModel
+from app.models.user import UserModel
+from app.schemas.channel import BrainOnboardingRequest
 from app.services.ai.base import GenerationRequest, PollPayload
 from app.services.ai.gemini_provider import _parse_poll
 from app.services.ai.prompt_builder import build_prompt
@@ -31,6 +35,55 @@ def test_quiz_training_examples_are_included_in_generation_instructions():
     assert "Quiz poll examples to imitate:" in instructions
     assert "Question: Which planet is the largest?" in instructions
     assert "[CORRECT] Jupiter" in instructions
+
+
+def test_selected_post_length_is_included_in_writing_instructions():
+    dna = WritingDNA(post_length="Long", post_length_characters=1500)
+
+    instructions = _writing_dna_instructions(dna)
+
+    assert "Post length limit: up to 1500 characters" in instructions
+    assert "Observed post length: Long" not in instructions
+
+
+@pytest.mark.parametrize(
+    ("plan_id", "selected_limit", "expected_limit"),
+    [
+        ("free", 750, 750),
+        ("starter", 1500, 1500),
+        ("pro", 2500, 2500),
+        ("agency", 4000, 4000),
+        ("free", 4000, 750),
+    ],
+)
+def test_selected_post_length_respects_plan_limit(plan_id, selected_limit, expected_limit):
+    assert get_post_character_limit(get_plan(plan_id), selected_limit) == expected_limit
+
+
+def test_writing_dna_rejects_unsupported_post_length():
+    with pytest.raises(ValidationError):
+        WritingDNA(post_length_characters=1000)
+
+
+def test_saving_post_length_above_plan_is_rejected(monkeypatch):
+    async def get_free_plan(_user_id):
+        return get_plan("free")
+
+    async def unexpected_save(*_args):
+        pytest.fail("A post length above the current plan must not be saved")
+
+    monkeypatch.setattr(channels_api, "get_user_plan", get_free_plan)
+    monkeypatch.setattr(channels_api.channel_service, "save_brain", unexpected_save)
+    request = BrainOnboardingRequest(
+        writing_dna=WritingDNA(post_length_characters=1500),
+        content_types=[],
+    )
+    user = UserModel(telegram_id=123, first_name="Test")
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(channels_api.save_brain("channel-id", request, user))
+
+    assert error.value.status_code == 403
 
 
 def test_quiz_training_example_rejects_invalid_correct_answer():
@@ -89,6 +142,21 @@ def test_scheduled_generation_respects_selected_content_style():
 
     assert build_generation_request(text_channel, get_plan("free")).post_formats == ["Educational"]
     assert build_generation_request(poll_channel, get_plan("free")).post_formats == ["Poll"]
+
+
+def test_scheduled_generation_uses_selected_length_within_plan():
+    channel = ChannelModel(
+        _id="64b000000000000000000003",
+        user_id="user-1",
+        telegram_channel_id="-1003",
+        name="Trivia",
+        brain={"writing_dna": {"post_length_characters": 1500}},
+    )
+
+    request = build_generation_request(channel, get_plan("agency"))
+    assert request.max_post_characters == 1500
+    assert "must not exceed 1500 characters" in build_prompt(request)
+    assert build_generation_request(channel, get_plan("free")).max_post_characters == 750
 
 
 def test_poll_only_prompt_requires_structured_poll_json():

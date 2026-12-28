@@ -74,6 +74,7 @@ class WritingDNA(BaseModel):
     sentence_style: Optional[str] = None
     paragraph_structure: Optional[str] = None
     average_post_length: Optional[str] = None
+    post_length_characters: Optional[Literal[750, 1500, 2500, 4000]] = None
     hook_style: Optional[str] = None
     formatting: list[str] = Field(default_factory=list)
     emoji_usage: Optional[str] = None

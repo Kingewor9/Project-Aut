@@ -96,3 +96,10 @@ DEFAULT_PLAN_ID = "free"
 def get_plan(plan_id: str) -> Plan:
     """Return a Plan by ID, falling back to free."""
     return PLANS.get(plan_id, PLANS[DEFAULT_PLAN_ID])
+
+
+def get_post_character_limit(plan: Plan, selected_limit: int | None = None) -> int:
+    """Return the selected post limit without exceeding the user's plan."""
+    if selected_limit is None:
+        return plan.max_post_characters
+    return min(selected_limit, plan.max_post_characters)

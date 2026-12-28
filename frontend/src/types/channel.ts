@@ -50,6 +50,7 @@ export interface WritingDNA {
   sentence_style?: string;
   paragraph_structure?: string;
   average_post_length?: string;
+  post_length_characters?: 750 | 1500 | 2500 | 4000;
   hook_style?: string;
   formatting: string[];
   emoji_usage?: string;

@@ -89,7 +89,13 @@ def writing_dna_instructions(dna, legacy_personality: str | None = None) -> str:
         f"Vocabulary: {dna.vocabulary}" if dna.vocabulary else None,
         f"Sentence style: {dna.sentence_style}" if dna.sentence_style else None,
         f"Paragraph spacing: {dna.paragraph_structure}" if dna.paragraph_structure else None,
-        f"Post length: {dna.post_length or dna.average_post_length}" if (dna.post_length or dna.average_post_length) else None,
+        (
+            f"Post length limit: up to {dna.post_length_characters} characters"
+            if dna.post_length_characters is not None
+            else f"Observed post length: {dna.post_length or dna.average_post_length}"
+            if (dna.post_length or dna.average_post_length)
+            else None
+        ),
         f"Hooks: {dna.hook_style}" if dna.hook_style else None,
         f"Formatting: {', '.join(dna.formatting)}" if dna.formatting else None,
         f"Emoji usage: {dna.emoji_usage}" if dna.emoji_usage else None,
