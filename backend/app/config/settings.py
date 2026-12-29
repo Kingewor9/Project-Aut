@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     starter_telegram_ids: str = ""
     pro_telegram_ids: str = ""
     agency_telegram_ids: str = ""
+    admin_telegram_id: str = ""
+    admin_telegram_ids: str = ""
 
     # Gemini AI
     gemini_api_key: str = ""
@@ -78,6 +80,20 @@ class Settings(BaseSettings):
                     raise ValueError(f"Telegram user ID {telegram_id} is configured for multiple plans")
                 access[telegram_id] = plan_id
         return access
+
+    @property
+    def admin_ids(self) -> set[int]:
+        """Parse configured admin Telegram user IDs from environment settings."""
+        ids: set[int] = set()
+        for raw_value in (self.admin_telegram_id, self.admin_telegram_ids):
+            for value in raw_value.split(","):
+                cleaned = value.strip()
+                if not cleaned:
+                    continue
+                if not cleaned.isdecimal() or int(cleaned) <= 0:
+                    raise ValueError(f"Invalid Telegram user ID in ADMIN_TELEGRAM_ID(S): {cleaned}")
+                ids.add(int(cleaned))
+        return ids
 
 
 settings = Settings()

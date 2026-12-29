@@ -7,4 +7,5 @@ export interface User {
   photo_url?: string;
   language_code: string;
   display_name: string;
+  is_admin?: boolean;
 }

@@ -178,6 +178,12 @@ async def consume_onboarding_credit(
     )
     if doc is None:
         raise ValueError("Onboarding allowance exhausted")
+    if used_field == "test_generations":
+        await db.test_generations.insert_one({
+            "user_id": user_id,
+            "channel_id": channel_id,
+            "created_at": now,
+        })
     return _doc_to_model(doc)
 
 

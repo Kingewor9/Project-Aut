@@ -7,7 +7,7 @@ from __future__ import annotations
 from fastapi import Depends, Header
 from typing import Optional
 
-from app.core.exceptions import UnauthorizedException
+from app.core.exceptions import ForbiddenException, UnauthorizedException
 from app.core.security import verify_telegram_init_data
 from app.models.user import UserModel
 from app.services import user_service
@@ -40,3 +40,12 @@ async def get_current_user(
             raise UnauthorizedException("No user in initData")
 
     return await user_service.get_or_create_user(user_data)
+
+
+async def require_admin(
+    current_user: UserModel = Depends(get_current_user),
+) -> UserModel:
+    """Ensure the authenticated user's Telegram ID is configured as an admin."""
+    if current_user.telegram_id not in settings.admin_ids:
+        raise ForbiddenException("Admin access required")
+    return current_user

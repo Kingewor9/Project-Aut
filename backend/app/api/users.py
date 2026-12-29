@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 
 from app.api.deps import get_current_user
+from app.config.settings import settings
 from app.models.user import UserModel
 from app.services import user_service
 from pydantic import BaseModel
@@ -20,6 +21,7 @@ class UserResponse(BaseModel):
     photo_url: str | None
     language_code: str
     display_name: str
+    is_admin: bool = False
 
 
 class UpdateLanguageRequest(BaseModel):
@@ -53,4 +55,5 @@ def _to_response(user: UserModel) -> UserResponse:
         photo_url=user.photo_url,
         language_code=user.language_code,
         display_name=user.display_name,
+        is_admin=user.telegram_id in settings.admin_ids,
     )

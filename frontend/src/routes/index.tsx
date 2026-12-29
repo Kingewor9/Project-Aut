@@ -8,6 +8,7 @@ const NewChannelPage       = lazy(() => import('./NewChannelPage'));
 const ChannelOnboardingPage = lazy(() => import('./ChannelOnboardingPage'));
 const SettingsPage         = lazy(() => import('./SettingsPage'));
 const PlansPage            = lazy(() => import('./PlansPage'));
+const AdminPage            = lazy(() => import('./AdminPage'));
 
 function PageLoader() {
   return (
@@ -40,6 +41,9 @@ export function AppRoutes() {
           {/* Settings */}
           <Route path="/settings"       element={<SettingsPage />} />
           <Route path="/settings/plans" element={<PlansPage />} />
+
+          {/* Admin */}
+          <Route path="/admin"          element={<AdminPage />} />
 
           {/* Catch-all */}
           <Route path="*"               element={<Navigate to="/" replace />} />

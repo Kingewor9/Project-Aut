@@ -31,16 +31,17 @@ async def _call(method: str, payload: dict[str, Any]) -> dict[str, Any]:
 async def send_message(
     chat_id: int | str,
     text: str,
-    parse_mode: str = "HTML",
+    parse_mode: Optional[str] = "HTML",
     disable_web_page_preview: bool = True,
     reply_markup: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "chat_id": chat_id,
         "text": text,
-        "parse_mode": parse_mode,
         "disable_web_page_preview": disable_web_page_preview,
     }
+    if parse_mode is not None:
+        payload["parse_mode"] = parse_mode
     if reply_markup is not None:
         payload["reply_markup"] = reply_markup
     return await _call("sendMessage", payload)

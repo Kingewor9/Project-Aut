@@ -51,6 +51,15 @@ async def create_indexes() -> None:
     await db.scheduled_posts.create_indexes([
         IndexModel([("channel_id", ASCENDING), ("scheduled_for", ASCENDING)], unique=True),
         IndexModel([("user_id", ASCENDING), ("status", ASCENDING), ("scheduled_for", ASCENDING)]),
+        IndexModel([("status", ASCENDING), ("created_at", DESCENDING)]),
+    ])
+
+    await db.test_generations.create_indexes([
+        IndexModel([("created_at", DESCENDING)]),
+    ])
+
+    await db.admin_broadcasts.create_indexes([
+        IndexModel([("created_at", DESCENDING)]),
     ])
 
     logger.info("MongoDB indexes created/verified.")

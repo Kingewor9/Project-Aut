@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Globe, CreditCard, HelpCircle, LogOut, Info } from 'lucide-react';
+import { Globe, CreditCard, HelpCircle, Info, Shield } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { usePlan } from '@/hooks/usePlan';
 import { ProfileHeader } from '@/components/settings/ProfileHeader';
@@ -27,6 +27,21 @@ export default function SettingsPage() {
           <PlanSummaryCard subscription={subscription} />
         ) : null}
       </section>
+
+      {user?.is_admin && (
+        <section className="settings-page__section">
+          <h2 className="settings-page__section-label">Admin</h2>
+          <div className="settings-page__group">
+            <SettingsListItem
+              id="settings-admin-panel"
+              icon={<Shield size={16} />}
+              label="Admin Panel"
+              value="Stats & broadcast"
+              onClick={() => navigate('/admin')}
+            />
+          </div>
+        </section>
+      )}
 
       {/* General settings */}
       <section className="settings-page__section">
