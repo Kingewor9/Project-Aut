@@ -57,6 +57,7 @@ export interface WritingDNA {
   post_length?: string;
   cta_style?: string;
   advanced_instructions?: string;
+  corrective_prompts?: string[];
   sample_posts: string[];
   sample_polls?: QuizPollExample[];
   style_analysis: Record<string, unknown>;

@@ -19,6 +19,7 @@ from app.schemas.channel import (
     ChannelResolveRequest,
     ChannelResolveResponse,
     IdentityOnboardingRequest,
+    CorrectivePromptRequest,
     TestGenerationFeedbackRequest,
     TestGenerationRequest,
     TestGenerationResponse,
@@ -275,6 +276,7 @@ async def test_generation(
             goals=", ".join(channel.brain.conversion_goals) or channel.brain.goals or "Engage the audience",
             max_post_characters=get_post_character_limit(plan, dna.post_length_characters),
             extra_instructions=body.context or dna.advanced_instructions or "",
+            corrective_prompts=list(dna.corrective_prompts),
         ))
     except Exception as exc:
         logger.exception("Test generation failed for channel %s", channel_id)
@@ -315,6 +317,31 @@ async def test_generation_feedback(
         "created_at": datetime.now(timezone.utc),
     })
     return None
+
+
+@router.post("/{channel_id}/onboarding/corrective-prompts", response_model=ChannelResponse)
+async def add_corrective_prompt(
+    channel_id: str,
+    body: CorrectivePromptRequest,
+    current_user: UserModel = Depends(get_current_user),
+):
+    prompt = body.prompt.strip()
+    if not prompt:
+        raise HTTPException(status_code=422, detail="Corrective prompt cannot be empty")
+    if len(prompt) > 1000:
+        raise HTTPException(status_code=422, detail="Corrective prompt must be 1000 characters or fewer")
+    channel = await channel_service.add_corrective_prompt(channel_id, str(current_user.id), prompt)
+    return _to_response(channel)
+
+
+@router.delete("/{channel_id}/onboarding/corrective-prompts/{index}", response_model=ChannelResponse)
+async def remove_corrective_prompt(
+    channel_id: str,
+    index: int,
+    current_user: UserModel = Depends(get_current_user),
+):
+    channel = await channel_service.remove_corrective_prompt(channel_id, str(current_user.id), index)
+    return _to_response(channel)
 
 
 @router.get("/{channel_id}", response_model=ChannelResponse)

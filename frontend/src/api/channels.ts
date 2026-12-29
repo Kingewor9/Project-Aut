@@ -60,6 +60,12 @@ export const channelsApi = {
   testGenerationFeedback: (id: string, feedback: string): Promise<void> =>
     client.post(`/channels/${id}/onboarding/test-generation/feedback`, { feedback }).then(() => undefined),
 
+  addCorrectivePrompt: (id: string, prompt: string): Promise<Channel> =>
+    client.post<Channel>(`/channels/${id}/onboarding/corrective-prompts`, { prompt }).then((r) => r.data),
+
+  removeCorrectivePrompt: (id: string, index: number): Promise<Channel> =>
+    client.delete<Channel>(`/channels/${id}/onboarding/corrective-prompts/${index}`).then((r) => r.data),
+
   update: (id: string, payload: Partial<Channel>): Promise<Channel> =>
     client.patch<Channel>(`/channels/${id}`, payload).then((r) => r.data),
 

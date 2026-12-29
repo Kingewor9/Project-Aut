@@ -79,7 +79,7 @@ export default function ChannelsHomePage() {
           </div>
           {postsError && <p className="pending-posts__error" role="alert">{postsError}</p>}
           {!postsError && pendingPosts.length === 0 && (
-            <p className="pending-posts__empty">Gemini’s scheduled drafts will appear here for review.</p>
+            <p className="pending-posts__empty">Your scheduled content drafts will appear here for review.</p>
           )}
           {pendingPosts.map((post) => (
             <article className="pending-post" key={post.id}>

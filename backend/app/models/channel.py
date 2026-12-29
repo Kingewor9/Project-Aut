@@ -81,6 +81,7 @@ class WritingDNA(BaseModel):
     post_length: Optional[str] = None
     cta_style: Optional[str] = None
     advanced_instructions: Optional[str] = None
+    corrective_prompts: list[str] = Field(default_factory=list)
     sample_posts: list[str] = Field(default_factory=list)
     sample_polls: list[QuizPollExample] = Field(default_factory=list)
     style_analysis: dict[str, Any] = Field(default_factory=dict)

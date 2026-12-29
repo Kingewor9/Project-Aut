@@ -95,6 +95,10 @@ class TestGenerationFeedbackRequest(BaseModel):
     feedback: str
 
 
+class CorrectivePromptRequest(BaseModel):
+    prompt: str
+
+
 # ─── Responses ────────────────────────────────────────────────────────────────
 
 class UsageSummary(BaseModel):

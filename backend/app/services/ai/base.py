@@ -7,7 +7,7 @@ The rest of the application only depends on BaseAIProvider.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 
@@ -39,6 +39,7 @@ class GenerationRequest:
     goals: str
     max_post_characters: int
     extra_instructions: str = ""
+    corrective_prompts: list[str] = field(default_factory=list)
 
 
 @dataclass

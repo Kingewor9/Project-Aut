@@ -126,6 +126,21 @@ Choose the poll kind, anonymity, and whether multiple answers are allowed based 
 - Use one of the preferred formats."""
     )
 
+    corrective_section = ""
+    corrective_requirement = ""
+    if req.corrective_prompts:
+        numbered_corrections = "\n".join(
+            f"{index}. {instruction}"
+            for index, instruction in enumerate(req.corrective_prompts, start=1)
+        )
+        corrective_section = (
+            "\n## Corrective Writing Instructions (HIGHEST PRIORITY)\n"
+            "The channel owner provided these direct corrections for how you must write.\n"
+            "Apply EVERY correction below on every generated post. If any earlier style setting conflicts with these corrections, follow these corrections (with later items taking precedence over earlier ones):\n"
+            f"{numbered_corrections}\n"
+        )
+        corrective_requirement = "\n- Follow all Corrective Writing Instructions above strictly."
+
     prompt = f"""You are the AI content manager for a Telegram channel called "{req.channel_name}".
 
 ## Channel Identity
@@ -151,13 +166,13 @@ Choose the poll kind, anonymity, and whether multiple answers are allowed based 
 
 ## Rules & Restrictions
 {req.rules or "No specific restrictions."}
-
+{corrective_section}
 ## Your Task
 Create ONE Telegram channel publication right now.
 
 Requirements:
 - {output_instructions}
-- {f"Additional instructions: {req.extra_instructions}" if req.extra_instructions else "No additional instructions."}
+- {f"Additional instructions: {req.extra_instructions}" if req.extra_instructions else "No additional instructions."}{corrective_requirement}
 - Match the channel's writing personality exactly.
 - Keep it appropriate for Telegram (paragraphs, emojis where fitting, no excessive length).
 - The final post must not exceed {req.max_post_characters} characters, including spaces, line breaks, and emojis.

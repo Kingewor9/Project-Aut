@@ -155,8 +155,11 @@ async def save_brain(
 ) -> ChannelModel:
     channel = await get_channel(channel_id, user_id)
     brain = channel.brain.model_dump()
+    writing_dna_dump = data.writing_dna.model_dump()
+    if not writing_dna_dump.get("corrective_prompts") and channel.brain.writing_dna.corrective_prompts:
+        writing_dna_dump["corrective_prompts"] = list(channel.brain.writing_dna.corrective_prompts)
     brain.update({
-        "writing_dna": data.writing_dna.model_dump(),
+        "writing_dna": writing_dna_dump,
         "content_types": data.content_types,
     })
     db = get_db()
@@ -219,6 +222,66 @@ async def activate_channel(
             "is_active": True,
             "updated_at": datetime.now(timezone.utc),
         }},
+        return_document=True,
+    )
+    return _doc_to_model(doc)
+
+
+async def add_corrective_prompt(
+    channel_id: str, user_id: str, prompt: str
+) -> ChannelModel:
+    """Append a corrective writing instruction to the channel's Writing DNA."""
+    cleaned = prompt.strip()
+    if not cleaned:
+        raise ValueError("Corrective prompt cannot be empty")
+
+    channel = await get_channel(channel_id, user_id)
+    brain = channel.brain.model_dump()
+    writing_dna = brain.get("writing_dna") or {}
+    existing = [
+        item for item in (writing_dna.get("corrective_prompts") or [])
+        if isinstance(item, str) and item.strip() and item.strip().casefold() != cleaned.casefold()
+    ]
+    updated_prompts = [*existing, cleaned][-25:]
+    writing_dna["corrective_prompts"] = updated_prompts
+    brain["writing_dna"] = writing_dna
+
+    now = datetime.now(timezone.utc)
+    db = get_db()
+    doc = await db.channels.find_one_and_update(
+        {"_id": ObjectId(channel_id), "user_id": user_id},
+        {"$set": {"brain": brain, "updated_at": now}},
+        return_document=True,
+    )
+    await db.generation_feedback.insert_one({
+        "user_id": user_id,
+        "channel_id": channel_id,
+        "feedback": cleaned,
+        "type": "corrective_prompt",
+        "created_at": now,
+    })
+    return _doc_to_model(doc)
+
+
+async def remove_corrective_prompt(
+    channel_id: str, user_id: str, index: int
+) -> ChannelModel:
+    """Remove a saved corrective writing instruction by index."""
+    channel = await get_channel(channel_id, user_id)
+    current_prompts = list(channel.brain.writing_dna.corrective_prompts)
+    if index < 0 or index >= len(current_prompts):
+        raise NotFoundException("Corrective prompt not found")
+
+    current_prompts.pop(index)
+    brain = channel.brain.model_dump()
+    writing_dna = brain.get("writing_dna") or {}
+    writing_dna["corrective_prompts"] = current_prompts
+    brain["writing_dna"] = writing_dna
+
+    db = get_db()
+    doc = await db.channels.find_one_and_update(
+        {"_id": ObjectId(channel_id), "user_id": user_id},
+        {"$set": {"brain": brain, "updated_at": datetime.now(timezone.utc)}},
         return_document=True,
     )
     return _doc_to_model(doc)

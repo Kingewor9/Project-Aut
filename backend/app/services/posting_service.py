@@ -78,6 +78,7 @@ def build_generation_request(channel: ChannelModel, plan: Plan) -> GenerationReq
         goals=", ".join(brain.conversion_goals) or brain.goals or "Engage and grow the audience",
         max_post_characters=get_post_character_limit(plan, dna.post_length_characters),
         extra_instructions=dna.advanced_instructions or "",
+        corrective_prompts=list(dna.corrective_prompts),
     )
 
 

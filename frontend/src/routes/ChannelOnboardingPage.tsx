@@ -1,7 +1,7 @@
 import React from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, ArrowRight, Check, CheckCircle2, Info, Plus, Sparkles, Trash2,
+  ArrowLeft, ArrowRight, Check, CheckCircle2, Info, Plus, Send, Sparkles, Trash2,
 } from 'lucide-react';
 import { channelsApi } from '@/api/channels';
 import { subscriptionsApi } from '@/api/subscriptions';
@@ -32,7 +32,7 @@ const POST_LENGTH_OPTIONS = [
 const emptyAudience: ChannelAudience = { interests: [] };
 const emptyRules: ChannelRules = { always_do: [], never_do: [], forbidden_topics: [], forbidden_words: [] };
 const emptySchedule: ChannelSchedule = { timezone: 'UTC', posts_per_day: 1, posting_times: ['09:00'], active_days: DAYS, daily_times: {} };
-const emptyWritingDNA: WritingDNA = { mode: 'manual', content_style: 'text_only', tone: [], personality: [], formatting: [], sample_posts: [], sample_polls: [], style_analysis: {} };
+const emptyWritingDNA: WritingDNA = { mode: 'manual', content_style: 'text_only', tone: [], personality: [], formatting: [], corrective_prompts: [], sample_posts: [], sample_polls: [], style_analysis: {} };
 
 function createEmptyQuizPoll(): QuizPollExample {
   return { question: '', options: ['', ''], correct_option_id: 0 };
@@ -77,6 +77,10 @@ export default function ChannelOnboardingPage() {
   const [isTesting, setIsTesting] = React.useState(false);
   const [feedbackStatus, setFeedbackStatus] = React.useState<string | null>(null);
   const [isSendingFeedback, setIsSendingFeedback] = React.useState(false);
+  const [correctivePromptInput, setCorrectivePromptInput] = React.useState('');
+  const [isSendingCorrectivePrompt, setIsSendingCorrectivePrompt] = React.useState(false);
+  const [removingCorrectiveIndex, setRemovingCorrectiveIndex] = React.useState<number | null>(null);
+  const [correctivePromptStatus, setCorrectivePromptStatus] = React.useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [isAnalyzingStyle, setIsAnalyzingStyle] = React.useState(false);
   const [analysisStatus, setAnalysisStatus] = React.useState<string | null>(null);
 
@@ -96,7 +100,12 @@ export default function ChannelOnboardingPage() {
           schedule: result.schedule ?? emptySchedule,
         });
         setBrain({
-          writing_dna: { ...emptyWritingDNA, ...savedBrain.writing_dna, sample_polls: savedBrain.writing_dna?.sample_polls ?? [] },
+          writing_dna: {
+            ...emptyWritingDNA,
+            ...savedBrain.writing_dna,
+            corrective_prompts: savedBrain.writing_dna?.corrective_prompts ?? [],
+            sample_polls: savedBrain.writing_dna?.sample_polls ?? [],
+          },
           content_types: savedBrain.content_types ?? ['Educational', 'Tips', 'Engagement'],
         });
         setCta({ enabled: savedBrain.cta_enabled ?? false, products: savedBrain.products ?? [], ctas: savedBrain.ctas ?? [], promotion_style: savedBrain.promotion_style ?? 'Soft sell', max_promotions_per_week: savedBrain.max_promotions_per_week ?? 2 });
@@ -228,6 +237,63 @@ export default function ChannelOnboardingPage() {
     }
   };
 
+  const sendCorrectivePrompt = async () => {
+    const prompt = correctivePromptInput.trim();
+    if (!id || !prompt || isSendingCorrectivePrompt) return;
+    setIsSendingCorrectivePrompt(true);
+    setCorrectivePromptStatus(null);
+    try {
+      const updated = await channelsApi.addCorrectivePrompt(id, prompt);
+      setChannel(updated);
+      setBrain((current) => ({
+        ...current,
+        writing_dna: {
+          ...current.writing_dna,
+          corrective_prompts: updated.brain.writing_dna?.corrective_prompts ?? [],
+        },
+      }));
+      setCorrectivePromptInput('');
+      setCorrectivePromptStatus({
+        type: 'success',
+        message: 'Saved — the AI will write like this from the next post onward.',
+      });
+      hapticNotification('success');
+    } catch (err) {
+      hapticNotification('error');
+      setCorrectivePromptStatus({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Could not send corrective instruction',
+      });
+    } finally {
+      setIsSendingCorrectivePrompt(false);
+    }
+  };
+
+  const removeCorrectivePrompt = async (index: number) => {
+    if (!id || removingCorrectiveIndex !== null) return;
+    setRemovingCorrectiveIndex(index);
+    setCorrectivePromptStatus(null);
+    try {
+      const updated = await channelsApi.removeCorrectivePrompt(id, index);
+      setChannel(updated);
+      setBrain((current) => ({
+        ...current,
+        writing_dna: {
+          ...current.writing_dna,
+          corrective_prompts: updated.brain.writing_dna?.corrective_prompts ?? [],
+        },
+      }));
+      hapticImpact('light');
+    } catch (err) {
+      setCorrectivePromptStatus({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Could not remove corrective instruction',
+      });
+    } finally {
+      setRemovingCorrectiveIndex(null);
+    }
+  };
+
   const analyzeStyle = async () => {
     if (!id || brain.writing_dna.content_style === 'quiz_polls') return;
     const samples = brain.writing_dna.sample_posts.filter((sample) => sample.trim());
@@ -240,7 +306,15 @@ export default function ChannelOnboardingPage() {
     setError(null);
     try {
       const analyzedDNA = await channelsApi.analyzeStyle(id, samples);
-      setBrain((current) => ({ ...current, writing_dna: { ...analyzedDNA, sample_posts: samples } }));
+      setBrain((current) => ({
+        ...current,
+        writing_dna: {
+          ...analyzedDNA,
+          sample_posts: samples,
+          corrective_prompts: current.writing_dna.corrective_prompts ?? [],
+          post_length_characters: current.writing_dna.post_length_characters,
+        },
+      }));
       setRemainingAnalyses(analyzedDNA.remaining_analyses);
       setAnalysisStatus('Analysis ready. Review and edit the profile below.');
     } catch (err) {
@@ -287,7 +361,7 @@ export default function ChannelOnboardingPage() {
 
       <div className="onboarding-progress" aria-label="Onboarding progress">
         {['Channel Identity', 'Channel Brain', 'CTA Library', 'Setup & Activate'].map((label, index) => (
-          <button key={label} className={`onboarding-progress__item ${index === step ? 'is-current' : ''} ${index < step ? 'is-complete' : ''}`} onClick={() => index < step && setStep(index)} disabled={index > step}>
+          <button key={label} className={`onboarding-progress__item ${index === step ? 'is-current' : ''} ${index < step ? 'is-complete' : ''}`} onClick={() => (channel.is_active || index < step) && setStep(index)} disabled={!channel.is_active && index > step}>
             <span>{index < step ? <Check size={14} /> : index + 1}</span><small>{label}</small>
           </button>
         ))}
@@ -297,7 +371,7 @@ export default function ChannelOnboardingPage() {
         {step === 0 && <IdentityStep channel={channel} identity={identity} updateAudience={updateAudience} updateRules={updateRules} setIdentity={setIdentity} customTopic={customTopic} setCustomTopic={setCustomTopic} />}
         {step === 1 && <BrainStepWithAnalysis brain={brain} updateDNA={updateDNA} setBrain={setBrain} analyzeStyle={analyzeStyle} isAnalyzingStyle={isAnalyzingStyle} analysisStatus={analysisStatus} remainingAnalyses={remainingAnalyses} purchaseCredits={purchaseCredits} purchasingCredits={purchasingCredits} planCharacterLimit={planCharacterLimit} isPlanLoading={isPlanLoading} planError={planError} planName={subscription?.plan_name ?? null} />}
         {step === 2 && <CtaStep cta={cta} setCta={setCta} />}
-        {step === 3 && <ActivateStep channel={channel} identity={identity} brain={brain} cta={cta} publishMode={publishMode} setPublishMode={setPublishMode} testPost={testPost} testTopic={testTopic} setTestTopic={setTestTopic} testContext={testContext} setTestContext={setTestContext} testType={testType} setTestType={setTestType} remainingTests={remainingTests} isTesting={isTesting} generateTest={generateTest} sendFeedback={sendFeedback} feedbackStatus={feedbackStatus} isSendingFeedback={isSendingFeedback} purchaseCredits={purchaseCredits} purchasingCredits={purchasingCredits} />}
+        {step === 3 && <ActivateStep channel={channel} identity={identity} brain={brain} cta={cta} publishMode={publishMode} setPublishMode={setPublishMode} testPost={testPost} testTopic={testTopic} setTestTopic={setTestTopic} testContext={testContext} setTestContext={setTestContext} testType={testType} setTestType={setTestType} remainingTests={remainingTests} isTesting={isTesting} generateTest={generateTest} sendFeedback={sendFeedback} feedbackStatus={feedbackStatus} isSendingFeedback={isSendingFeedback} correctivePromptInput={correctivePromptInput} setCorrectivePromptInput={setCorrectivePromptInput} sendCorrectivePrompt={sendCorrectivePrompt} removeCorrectivePrompt={removeCorrectivePrompt} isSendingCorrectivePrompt={isSendingCorrectivePrompt} removingCorrectiveIndex={removingCorrectiveIndex} correctivePromptStatus={correctivePromptStatus} purchaseCredits={purchaseCredits} purchasingCredits={purchasingCredits} />}
 
         {error && <div className="onboarding-error"><Info size={17} />{error}</div>}
         <div className="onboarding-actions">
@@ -537,8 +611,14 @@ function CtaStep({ cta, setCta }: { cta: { enabled: boolean; products: ProductOf
   return <section className="onboarding-section"><div className="section-intro"><span className="eyebrow">Part C</span><h1>Give your AI a CTA library</h1><p>Optional. Add products and destinations only when promotion is part of your strategy. Your AI will not attach a CTA to every post.</p></div><div className="toggle-row"><div><strong>Use products and CTAs</strong><span>Enable this when you sell, promote, or drive traffic.</span></div><button className={`toggle ${cta.enabled ? 'is-on' : ''}`} onClick={() => setCta((current) => ({ ...current, enabled: !current.enabled }))} aria-label="Toggle CTA library"><span /></button></div>{cta.enabled && <><FieldGroup title="Product or offer"><label>Name<input value={product.name} onChange={(e) => updateProduct({ name: e.target.value })} placeholder="Facebook Ads Masterclass" /></label><label>What problem does it solve?<textarea value={product.description ?? ''} onChange={(e) => updateProduct({ description: e.target.value })} placeholder="Practical tutorials and templates for growing with ads." /></label><label>Selling points<textarea value={product.selling_points.join('\n')} onChange={(e) => updateProduct({ selling_points: e.target.value.split('\n').filter(Boolean) })} placeholder="One point per line" /></label></FieldGroup><FieldGroup title="How should people take action?"><div className="form-grid"><label>CTA type<select value={ctaConfig.type} onChange={(e) => updateCta({ type: e.target.value })}><option>Telegram DM</option><option>Link click</option><option>Join a channel</option><option>Purchase link</option></select></label><label>Telegram username or URL<input value={ctaConfig.telegram_username ?? ctaConfig.destination_url ?? ''} onChange={(e) => updateCta({ telegram_username: e.target.value, destination_url: e.target.value })} placeholder="@support or https://..." /></label><label>Keyword<input value={ctaConfig.keyword ?? ''} onChange={(e) => updateCta({ keyword: e.target.value })} placeholder="ADS" /></label><label>Maximum promotions / week<input type="number" min="0" max="20" value={cta.max_promotions_per_week} onChange={(e) => setCta((current) => ({ ...current, max_promotions_per_week: Number(e.target.value) }))} /></label></div></FieldGroup><FieldGroup title="Promotion style"><div className="chip-grid">{['Soft sell', 'Educational before selling', 'Direct', 'Urgent', 'Curiosity-driven', 'Story-based'].map((item) => <Chip key={item} label={item} selected={cta.promotion_style === item} onClick={() => setCta((current) => ({ ...current, promotion_style: item }))} />)}</div></FieldGroup></>}</section>;
 }
 
-function ActivateStep({ channel, identity, brain, cta, publishMode, setPublishMode, testPost, testTopic, setTestTopic, testContext, setTestContext, testType, setTestType, remainingTests, isTesting, generateTest, sendFeedback, feedbackStatus, isSendingFeedback, purchaseCredits, purchasingCredits }: { channel: Channel; identity: IdentityProps['identity']; brain: { writing_dna: WritingDNA; content_types: string[] }; cta: { enabled: boolean; products: ProductOffer[] }; publishMode: 'approval' | 'auto'; setPublishMode: React.Dispatch<React.SetStateAction<'approval' | 'auto'>>; testPost: string; testTopic: string; setTestTopic: React.Dispatch<React.SetStateAction<string>>; testContext: string; setTestContext: React.Dispatch<React.SetStateAction<string>>; testType: string; setTestType: React.Dispatch<React.SetStateAction<string>>; remainingTests: number | null; isTesting: boolean; generateTest: () => Promise<void>; sendFeedback: (feedback: string) => Promise<void>; feedbackStatus: string | null; isSendingFeedback: boolean; purchaseCredits: (usageType: 'test_generation' | 'style_analysis') => Promise<void>; purchasingCredits: 'test_generation' | 'style_analysis' | null }) {
-  return <section className="onboarding-section"><div className="section-intro"><span className="eyebrow">Part D</span><h1>Review and activate your AI manager</h1><p>Try the configured voice, choose publishing behavior, then activate automation.</p></div><FieldGroup title="Test your AI" hint={remainingTests === null ? 'Each test uses a limited allowance.' : `${remainingTests} test generation${remainingTests === 1 ? '' : 's'} remaining`}><div className="form-grid"><label>Content type<select value={testType} onChange={(e) => setTestType(e.target.value)}>{CONTENT_TYPES.map((type) => <option key={type}>{type}</option>)}</select></label><label>Topic<input value={testTopic} onChange={(e) => setTestTopic(e.target.value)} placeholder="A topic for this sample post" /></label></div><label>Optional context<textarea value={testContext} onChange={(e) => setTestContext(e.target.value)} placeholder="What should this sample emphasize?" /></label><div className="credit-actions"><Button variant="secondary" isLoading={isTesting} onClick={() => void generateTest()} disabled={!testTopic.trim() || remainingTests === 0} leftIcon={<Sparkles size={16} />}>Generate sample</Button>{remainingTests === 0 && <Button variant="primary" isLoading={purchasingCredits === 'test_generation'} onClick={() => void purchaseCredits('test_generation')}>Get 5 more for 150 Stars</Button>}</div>{testPost && <div className="test-post"><div className="test-post__label">Generated sample</div><div className="test-post__content">{testPost}</div><div className="feedback-row"><span>How does it feel?</span><button type="button" disabled={isSendingFeedback} onClick={() => void sendFeedback('Sounds like me')}>Sounds like me</button><button type="button" disabled={isSendingFeedback} onClick={() => void sendFeedback('Needs work')}>Needs work</button>{feedbackStatus && <strong className="feedback-status" role="status">{feedbackStatus}</strong>}</div></div>}</FieldGroup><div className="review-card"><ReviewRow label="Channel" value={channel.name} /><ReviewRow label="Niche" value={identity.niches.join(', ') || 'Not set'} /><ReviewRow label="Topics" value={identity.topics.join(', ') || 'Not set'} /><ReviewRow label="Audience" value={identity.audience.description || 'Not set'} /><ReviewRow label="Writing style" value={brain.writing_dna.tone.join(', ') || 'Sample-based'} /><ReviewRow label="Goals" value={identity.conversion_goals.join(', ') || 'Grow and engage'} /><ReviewRow label="CTA library" value={cta.enabled ? `${cta.products[0]?.name || 'Configured offer'}` : 'Skipped for now'} /></div><FieldGroup title="How should publishing work?"><div className="publish-options"><button className={publishMode === 'approval' ? 'is-selected' : ''} onClick={() => setPublishMode('approval')}><strong>Approve before publish</strong><span>Receive each generated draft and decide when it goes live.</span></button><button className={publishMode === 'auto' ? 'is-selected' : ''} onClick={() => setPublishMode('auto')}><strong>Auto publish</strong><span>Your AI publishes automatically according to the schedule.</span></button></div></FieldGroup><div className="activation-note"><Info size={18} /><span>Automata TG will only activate after the bot is an administrator with permission to post messages.</span></div></section>;
+function ActivateStep({ channel, identity, brain, cta, publishMode, setPublishMode, testPost, testTopic, setTestTopic, testContext, setTestContext, testType, setTestType, remainingTests, isTesting, generateTest, sendFeedback, feedbackStatus, isSendingFeedback, correctivePromptInput, setCorrectivePromptInput, sendCorrectivePrompt, removeCorrectivePrompt, isSendingCorrectivePrompt, removingCorrectiveIndex, correctivePromptStatus, purchaseCredits, purchasingCredits }: { channel: Channel; identity: IdentityProps['identity']; brain: { writing_dna: WritingDNA; content_types: string[] }; cta: { enabled: boolean; products: ProductOffer[] }; publishMode: 'approval' | 'auto'; setPublishMode: React.Dispatch<React.SetStateAction<'approval' | 'auto'>>; testPost: string; testTopic: string; setTestTopic: React.Dispatch<React.SetStateAction<string>>; testContext: string; setTestContext: React.Dispatch<React.SetStateAction<string>>; testType: string; setTestType: React.Dispatch<React.SetStateAction<string>>; remainingTests: number | null; isTesting: boolean; generateTest: () => Promise<void>; sendFeedback: (feedback: string) => Promise<void>; feedbackStatus: string | null; isSendingFeedback: boolean; correctivePromptInput: string; setCorrectivePromptInput: React.Dispatch<React.SetStateAction<string>>; sendCorrectivePrompt: () => Promise<void>; removeCorrectivePrompt: (index: number) => Promise<void>; isSendingCorrectivePrompt: boolean; removingCorrectiveIndex: number | null; correctivePromptStatus: { type: 'success' | 'error'; message: string } | null; purchaseCredits: (usageType: 'test_generation' | 'style_analysis') => Promise<void>; purchasingCredits: 'test_generation' | 'style_analysis' | null }) {
+  const correctivePrompts = brain.writing_dna.corrective_prompts ?? [];
+  const handleCorrectiveSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    void sendCorrectivePrompt();
+  };
+
+  return <section className="onboarding-section"><div className="section-intro"><span className="eyebrow">Part D</span><h1>Review and activate your AI manager</h1><p>Try the configured voice, choose publishing behavior, then activate automation.</p></div><FieldGroup title="Test your AI" hint={remainingTests === null ? 'Each test uses a limited allowance.' : `${remainingTests} test generation${remainingTests === 1 ? '' : 's'} remaining`}><div className="form-grid"><label>Content type<select value={testType} onChange={(e) => setTestType(e.target.value)}>{CONTENT_TYPES.map((type) => <option key={type}>{type}</option>)}</select></label><label>Topic<input value={testTopic} onChange={(e) => setTestTopic(e.target.value)} placeholder="A topic for this sample post" /></label></div><label>Optional context<textarea value={testContext} onChange={(e) => setTestContext(e.target.value)} placeholder="What should this sample emphasize?" /></label><div className="credit-actions"><Button variant="secondary" isLoading={isTesting} onClick={() => void generateTest()} disabled={!testTopic.trim() || remainingTests === 0} leftIcon={<Sparkles size={16} />}>Generate sample</Button>{remainingTests === 0 && <Button variant="primary" isLoading={purchasingCredits === 'test_generation'} onClick={() => void purchaseCredits('test_generation')}>Get 5 more for 150 Stars</Button>}</div>{testPost && <div className="test-post"><div className="test-post__label">Generated sample</div><div className="test-post__content">{testPost}</div><div className="feedback-row"><span>How does it feel?</span><button type="button" disabled={isSendingFeedback} onClick={() => void sendFeedback('Sounds like me')}>Sounds like me</button><button type="button" disabled={isSendingFeedback} onClick={() => void sendFeedback('Needs work')}>Needs work</button>{feedbackStatus && <strong className="feedback-status" role="status">{feedbackStatus}</strong>}</div></div>}</FieldGroup><FieldGroup title="Correct how your AI writes" hint="Send a corrective prompt telling the AI what to change. Every future sample and scheduled post will write like this."><form className="corrective-prompt-bar" onSubmit={handleCorrectiveSubmit}><input type="text" value={correctivePromptInput} onChange={(event) => setCorrectivePromptInput(event.target.value)} maxLength={1000} aria-label="Corrective writing prompt" placeholder="e.g. Never use hashtags, keep paragraphs short, end with a question..." disabled={isSendingCorrectivePrompt} /><Button type="submit" variant="primary" size="sm" isLoading={isSendingCorrectivePrompt} disabled={!correctivePromptInput.trim()} leftIcon={<Send size={15} />}>Send</Button></form>{correctivePromptStatus && <p className={`corrective-prompt-status is-${correctivePromptStatus.type}`} role={correctivePromptStatus.type === 'error' ? 'alert' : 'status'}>{correctivePromptStatus.message}</p>}{correctivePrompts.length > 0 && <ul className="corrective-prompt-list" aria-label="Active corrective writing prompts">{correctivePrompts.map((item, index) => <li key={`${index}-${item}`} className="corrective-prompt-item"><span>{item}</span><button type="button" disabled={removingCorrectiveIndex !== null} onClick={() => void removeCorrectivePrompt(index)} aria-label={`Remove corrective prompt ${index + 1}`}><Trash2 size={14} /></button></li>)}</ul>}</FieldGroup><div className="review-card"><ReviewRow label="Channel" value={channel.name} /><ReviewRow label="Niche" value={identity.niches.join(', ') || 'Not set'} /><ReviewRow label="Topics" value={identity.topics.join(', ') || 'Not set'} /><ReviewRow label="Audience" value={identity.audience.description || 'Not set'} /><ReviewRow label="Writing style" value={brain.writing_dna.tone.join(', ') || 'Sample-based'} /><ReviewRow label="Corrective rules" value={correctivePrompts.length ? `${correctivePrompts.length} active` : 'None yet'} /><ReviewRow label="Goals" value={identity.conversion_goals.join(', ') || 'Grow and engage'} /><ReviewRow label="CTA library" value={cta.enabled ? `${cta.products[0]?.name || 'Configured offer'}` : 'Skipped for now'} /></div><FieldGroup title="How should publishing work?"><div className="publish-options"><button className={publishMode === 'approval' ? 'is-selected' : ''} onClick={() => setPublishMode('approval')}><strong>Approve before publish</strong><span>Receive each generated draft and decide when it goes live.</span></button><button className={publishMode === 'auto' ? 'is-selected' : ''} onClick={() => setPublishMode('auto')}><strong>Auto publish</strong><span>Your AI publishes automatically according to the schedule.</span></button></div></FieldGroup><div className="activation-note"><Info size={18} /><span>Automata TG will only activate after the bot is an administrator with permission to post messages.</span></div></section>;
 }
 
 function ReviewRow({ label, value }: { label: string; value: string }) { return <div className="review-row"><span>{label}</span><strong>{value}</strong></div>; }
