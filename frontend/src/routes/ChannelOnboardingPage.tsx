@@ -10,7 +10,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
 import type {
   Channel, ChannelAudience, ChannelRules, ChannelSchedule, CTAConfig,
-  ProductOffer, QuizPollExample, WritingDNA,
+  ChannelPurpose, EmailSample, ProductOffer, QuizPollExample, WritingDNA,
 } from '@/types/channel';
 import { hapticImpact, hapticNotification, openInvoice } from '@/lib/telegram';
 import './ChannelOnboardingPage.css';
@@ -32,7 +32,7 @@ const POST_LENGTH_OPTIONS = [
 const emptyAudience: ChannelAudience = { interests: [] };
 const emptyRules: ChannelRules = { always_do: [], never_do: [], forbidden_topics: [], forbidden_words: [] };
 const emptySchedule: ChannelSchedule = { timezone: 'UTC', posts_per_day: 1, posting_times: ['09:00'], active_days: DAYS, daily_times: {} };
-const emptyWritingDNA: WritingDNA = { mode: 'manual', content_style: 'text_only', tone: [], personality: [], formatting: [], corrective_prompts: [], sample_posts: [], sample_polls: [], style_analysis: {} };
+const emptyWritingDNA: WritingDNA = { mode: 'manual', content_style: 'text_only', tone: [], personality: [], formatting: [], corrective_prompts: [], sample_posts: [], sample_emails: [], sample_polls: [], style_analysis: {} };
 
 function createEmptyQuizPoll(): QuizPollExample {
   return { question: '', options: ['', ''], correct_option_id: 0 };
@@ -61,6 +61,7 @@ export default function ChannelOnboardingPage() {
   const [error, setError] = React.useState<string | null>(null);
   const [customTopic, setCustomTopic] = React.useState('');
   const [identity, setIdentity] = React.useState({
+    channel_purpose: 'telegram_marketing' as ChannelPurpose,
     niches: [] as string[], topics: [] as string[], audience: emptyAudience,
     conversion_goals: [] as string[], rules: emptyRules, frequency: 'daily', schedule: emptySchedule,
   });
@@ -91,6 +92,7 @@ export default function ChannelOnboardingPage() {
         setChannel(result);
         const savedBrain = result.brain;
         setIdentity({
+          channel_purpose: savedBrain.channel_purpose ?? 'telegram_marketing',
           niches: savedBrain.niches ?? (savedBrain.niche ? [savedBrain.niche] : []),
           topics: savedBrain.topics ?? [],
           audience: savedBrain.audience ?? { ...emptyAudience, description: savedBrain.audience_description },
@@ -119,6 +121,7 @@ export default function ChannelOnboardingPage() {
   const updateRules = (patch: Partial<ChannelRules>) => setIdentity((current) => ({ ...current, rules: { ...current.rules, ...patch } }));
   const updateDNA = (patch: Partial<WritingDNA>) => setBrain((current) => ({ ...current, writing_dna: { ...current.writing_dna, ...patch } }));
   const planCharacterLimit = subscription?.max_post_characters ?? null;
+  const planEmailCharacterLimit = subscription?.max_email_characters ?? null;
 
   React.useEffect(() => {
     if (!channel || planCharacterLimit === null) return;
@@ -150,7 +153,15 @@ export default function ChannelOnboardingPage() {
         const writingDNA = brain.writing_dna;
         const sampleCount = writingDNA.sample_posts.filter((sample) => sample.trim()).length;
         if (writingDNA.mode === 'samples') {
-          if (writingDNA.content_style === 'quiz_polls') {
+          if (identity.channel_purpose === 'email_marketing') {
+            const completeEmails = (writingDNA.sample_emails ?? []).filter((sample) =>
+              sample.subject.trim() && sample.preview_text.trim() && sample.body.trim()
+            );
+            if (completeEmails.length < 3 || !['analyzed', 'approved'].includes(writingDNA.style_analysis_status ?? '')) {
+              setError('Add and analyze at least 3 complete email samples, including a subject, preview text, and email body.');
+              return;
+            }
+          } else if (writingDNA.content_style === 'quiz_polls') {
             const completePolls = (writingDNA.sample_polls ?? []).filter((poll) =>
               poll.question.trim()
               && poll.options.length >= 2
@@ -295,22 +306,30 @@ export default function ChannelOnboardingPage() {
   };
 
   const analyzeStyle = async () => {
-    if (!id || brain.writing_dna.content_style === 'quiz_polls') return;
+    if (!id || (identity.channel_purpose !== 'email_marketing' && brain.writing_dna.content_style === 'quiz_polls')) return;
     const samples = brain.writing_dna.sample_posts.filter((sample) => sample.trim());
-    if (samples.length < 3) {
-      setError('Add at least 3 real posts before analyzing your writing style.');
+    const emailSamples = (brain.writing_dna.sample_emails ?? []).filter((sample) =>
+      sample.subject.trim() && sample.preview_text.trim() && sample.body.trim()
+    );
+    if ((identity.channel_purpose === 'email_marketing' ? emailSamples.length : samples.length) < 3) {
+      setError(identity.channel_purpose === 'email_marketing'
+        ? 'Add at least 3 complete email samples before analyzing your writing style.'
+        : 'Add at least 3 real posts before analyzing your writing style.');
       return;
     }
     setIsAnalyzingStyle(true);
     setAnalysisStatus(null);
     setError(null);
     try {
-      const analyzedDNA = await channelsApi.analyzeStyle(id, samples);
+      const analyzedDNA = await channelsApi.analyzeStyle(id, identity.channel_purpose === 'email_marketing'
+        ? { sample_emails: emailSamples }
+        : { sample_posts: samples });
       setBrain((current) => ({
         ...current,
         writing_dna: {
           ...analyzedDNA,
           sample_posts: samples,
+          sample_emails: emailSamples,
           corrective_prompts: current.writing_dna.corrective_prompts ?? [],
           post_length_characters: current.writing_dna.post_length_characters,
         },
@@ -369,7 +388,7 @@ export default function ChannelOnboardingPage() {
 
       <main className="onboarding-body">
         {step === 0 && <IdentityStep channel={channel} identity={identity} updateAudience={updateAudience} updateRules={updateRules} setIdentity={setIdentity} customTopic={customTopic} setCustomTopic={setCustomTopic} />}
-        {step === 1 && <BrainStepWithAnalysis brain={brain} updateDNA={updateDNA} setBrain={setBrain} analyzeStyle={analyzeStyle} isAnalyzingStyle={isAnalyzingStyle} analysisStatus={analysisStatus} remainingAnalyses={remainingAnalyses} purchaseCredits={purchaseCredits} purchasingCredits={purchasingCredits} planCharacterLimit={planCharacterLimit} isPlanLoading={isPlanLoading} planError={planError} planName={subscription?.plan_name ?? null} />}
+        {step === 1 && <BrainStepWithAnalysis brain={brain} channelPurpose={identity.channel_purpose} updateDNA={updateDNA} setBrain={setBrain} analyzeStyle={analyzeStyle} isAnalyzingStyle={isAnalyzingStyle} analysisStatus={analysisStatus} remainingAnalyses={remainingAnalyses} purchaseCredits={purchaseCredits} purchasingCredits={purchasingCredits} planCharacterLimit={planCharacterLimit} planEmailCharacterLimit={planEmailCharacterLimit} emailAllowance={subscription?.emails_per_channel ?? null} isPlanLoading={isPlanLoading} planError={planError} planName={subscription?.plan_name ?? null} />}
         {step === 2 && <CtaStep cta={cta} setCta={setCta} />}
         {step === 3 && <ActivateStep channel={channel} identity={identity} brain={brain} cta={cta} publishMode={publishMode} setPublishMode={setPublishMode} testPost={testPost} testTopic={testTopic} setTestTopic={setTestTopic} testContext={testContext} setTestContext={setTestContext} testType={testType} setTestType={setTestType} remainingTests={remainingTests} isTesting={isTesting} generateTest={generateTest} sendFeedback={sendFeedback} feedbackStatus={feedbackStatus} isSendingFeedback={isSendingFeedback} correctivePromptInput={correctivePromptInput} setCorrectivePromptInput={setCorrectivePromptInput} sendCorrectivePrompt={sendCorrectivePrompt} removeCorrectivePrompt={removeCorrectivePrompt} isSendingCorrectivePrompt={isSendingCorrectivePrompt} removingCorrectiveIndex={removingCorrectiveIndex} correctivePromptStatus={correctivePromptStatus} purchaseCredits={purchaseCredits} purchasingCredits={purchasingCredits} />}
 
@@ -383,12 +402,13 @@ export default function ChannelOnboardingPage() {
   );
 }
 
-type IdentityProps = { channel: Channel; identity: { niches: string[]; topics: string[]; audience: ChannelAudience; conversion_goals: string[]; rules: ChannelRules; frequency: string; schedule: ChannelSchedule }; updateAudience: (patch: Partial<ChannelAudience>) => void; updateRules: (patch: Partial<ChannelRules>) => void; setIdentity: React.Dispatch<React.SetStateAction<IdentityProps['identity']>>; customTopic: string; setCustomTopic: React.Dispatch<React.SetStateAction<string>> };
+type IdentityProps = { channel: Channel; identity: { channel_purpose: ChannelPurpose; niches: string[]; topics: string[]; audience: ChannelAudience; conversion_goals: string[]; rules: ChannelRules; frequency: string; schedule: ChannelSchedule }; updateAudience: (patch: Partial<ChannelAudience>) => void; updateRules: (patch: Partial<ChannelRules>) => void; setIdentity: React.Dispatch<React.SetStateAction<IdentityProps['identity']>>; customTopic: string; setCustomTopic: React.Dispatch<React.SetStateAction<string>> };
 function IdentityStep({ channel, identity, updateAudience, updateRules, setIdentity, customTopic, setCustomTopic }: IdentityProps) {
   const addTopic = () => { if (customTopic.trim()) { setIdentity((current) => ({ ...current, topics: [...new Set([...current.topics, customTopic.trim()])] })); setCustomTopic(''); } };
   return <section className="onboarding-section">
     <div className="section-intro"><span className="eyebrow">Part A</span><h1>Teach your AI what this channel is about</h1><p>Set the audience, content boundaries, goals, and schedule your AI manager should follow.</p></div>
     <div className="channel-confirmation"><Avatar src={channel.photo_url} name={channel.name} size={56} /><div><strong>{channel.name}</strong><span>{channel.username ? `@${channel.username}` : channel.telegram_channel_id}</span></div><CheckCircle2 size={19} /></div>
+    <FieldGroup title="Channel Purpose" hint="Choose the kind of marketing content your AI should create."><div className="chip-grid">{([['telegram_marketing', 'Telegram Marketing'], ['whatsapp_marketing', 'WhatsApp Marketing'], ['email_marketing', 'Email Marketing']] as const).map(([value, label]) => <Chip key={value} label={label} selected={identity.channel_purpose === value} onClick={() => setIdentity((current) => ({ ...current, channel_purpose: value }))} />)}</div></FieldGroup>
     <FieldGroup title="What is your channel about?" hint="Choose one or more niches."><div className="chip-grid">{NICHES.map((item) => <Chip key={item} label={item} selected={identity.niches.includes(item)} onClick={() => setIdentity((current) => ({ ...current, niches: toggleValue(current.niches, item) }))} />)}</div></FieldGroup>
     <FieldGroup title="What should your AI regularly create content about?" hint="Add focused topics so your content stays useful."><div className="chip-grid">{identity.niches.flatMap((niche) => ({ Marketing: ['Facebook Ads', 'Sales', 'Lead Generation', 'Copywriting'], Sports: ['News', 'Analysis', 'Tips'], Finance: ['Investing', 'Money habits', 'Business'], Education: ['How-to guides', 'Study tips'] }[niche] ?? [])).map((item) => <Chip key={item} label={item} selected={identity.topics.includes(item)} onClick={() => setIdentity((current) => ({ ...current, topics: toggleValue(current.topics, item) }))} />)}</div><div className="inline-input"><input value={customTopic} onChange={(event) => setCustomTopic(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && (event.preventDefault(), addTopic())} placeholder="Add a custom topic" /><button type="button" onClick={addTopic} aria-label="Add topic"><Plus size={18} /></button></div><div className="selected-list">{identity.topics.map((topic) => <span key={topic}>{topic}<button type="button" onClick={() => setIdentity((current) => ({ ...current, topics: current.topics.filter((item) => item !== topic) }))}>×</button></span>)}</div></FieldGroup>
     <FieldGroup title="Who is this content for?" hint="A specific audience helps the AI choose the right examples and language."><div className="form-grid"><label>Age range<input value={identity.audience.age_range ?? ''} onChange={(e) => updateAudience({ age_range: e.target.value })} placeholder="18–35" /></label><label>Location<input value={identity.audience.location ?? ''} onChange={(e) => updateAudience({ location: e.target.value })} placeholder="Nigeria, global" /></label><label>Experience level<select value={identity.audience.experience_level ?? ''} onChange={(e) => updateAudience({ experience_level: e.target.value })}><option value="">Select one</option><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select></label><label>Interests<input value={listToCsv(identity.audience.interests)} onChange={(e) => updateAudience({ interests: csvToList(e.target.value) })} placeholder="Business, growth, technology" /></label></div><label>Describe your ideal audience<textarea value={identity.audience.description ?? ''} onChange={(e) => updateAudience({ description: e.target.value })} placeholder="Young Nigerian entrepreneurs who want practical ways to grow their businesses." /></label></FieldGroup>
@@ -398,14 +418,14 @@ function IdentityStep({ channel, identity, updateAudience, updateRules, setIdent
   </section>;
 }
 
-function BrainStepWithAnalysis({ brain, updateDNA, setBrain, analyzeStyle, isAnalyzingStyle, analysisStatus, remainingAnalyses, purchaseCredits, purchasingCredits, planCharacterLimit, isPlanLoading, planError, planName }: { brain: { writing_dna: WritingDNA; content_types: string[] }; updateDNA: (patch: Partial<WritingDNA>) => void; setBrain: React.Dispatch<React.SetStateAction<{ writing_dna: WritingDNA; content_types: string[] }>>; analyzeStyle: () => Promise<void>; isAnalyzingStyle: boolean; analysisStatus: string | null; remainingAnalyses: number | null; purchaseCredits: (usageType: 'test_generation' | 'style_analysis') => Promise<void>; purchasingCredits: 'test_generation' | 'style_analysis' | null; planCharacterLimit: number | null; isPlanLoading: boolean; planError: string | null; planName: string | null }) {
+function BrainStepWithAnalysis({ brain, channelPurpose, updateDNA, setBrain, analyzeStyle, isAnalyzingStyle, analysisStatus, remainingAnalyses, purchaseCredits, purchasingCredits, planCharacterLimit, planEmailCharacterLimit, emailAllowance, isPlanLoading, planError, planName }: { brain: { writing_dna: WritingDNA; content_types: string[] }; channelPurpose: ChannelPurpose; updateDNA: (patch: Partial<WritingDNA>) => void; setBrain: React.Dispatch<React.SetStateAction<{ writing_dna: WritingDNA; content_types: string[] }>>; analyzeStyle: () => Promise<void>; isAnalyzingStyle: boolean; analysisStatus: string | null; remainingAnalyses: number | null; purchaseCredits: (usageType: 'test_generation' | 'style_analysis') => Promise<void>; purchasingCredits: 'test_generation' | 'style_analysis' | null; planCharacterLimit: number | null; planEmailCharacterLimit: number | null; emailAllowance: number | null; isPlanLoading: boolean; planError: string | null; planName: string | null }) {
   const dna = brain.writing_dna;
   return <>
-    <BrainStep brain={brain} updateDNA={updateDNA} setBrain={setBrain} planCharacterLimit={planCharacterLimit} isPlanLoading={isPlanLoading} planError={planError} planName={planName} />
-    {dna.mode === 'samples' && dna.content_style !== 'quiz_polls' && <section className="style-analysis-panel">
-      <div className="style-analysis-panel__heading"><div><span className="eyebrow">Voice profile</span><h2>Analyze my posts</h2><p>We will turn the patterns in your examples into direct writing instructions. You can edit every result before saving.</p></div><Sparkles size={22} /></div>
+    <BrainStep brain={brain} channelPurpose={channelPurpose} updateDNA={updateDNA} setBrain={setBrain} planCharacterLimit={planCharacterLimit} planEmailCharacterLimit={planEmailCharacterLimit} emailAllowance={emailAllowance} isPlanLoading={isPlanLoading} planError={planError} planName={planName} />
+    {dna.mode === 'samples' && (channelPurpose === 'email_marketing' || dna.content_style !== 'quiz_polls') && <section className="style-analysis-panel">
+      <div className="style-analysis-panel__heading"><div><span className="eyebrow">Voice profile</span><h2>{channelPurpose === 'email_marketing' ? 'Analyze my emails' : 'Analyze my posts'}</h2><p>We will turn the patterns in your examples into direct writing instructions. You can edit every result before saving.</p></div><Sparkles size={22} /></div>
       <div className="credit-actions">
-        <Button variant="secondary" isLoading={isAnalyzingStyle} onClick={() => void analyzeStyle()} disabled={remainingAnalyses === 0} leftIcon={<Sparkles size={16} />}>Analyze my posts</Button>
+        <Button variant="secondary" isLoading={isAnalyzingStyle} onClick={() => void analyzeStyle()} disabled={remainingAnalyses === 0} leftIcon={<Sparkles size={16} />}>{channelPurpose === 'email_marketing' ? 'Analyze my emails' : 'Analyze my posts'}</Button>
         {remainingAnalyses === 0 && <Button variant="primary" isLoading={purchasingCredits === 'style_analysis'} onClick={() => void purchaseCredits('style_analysis')}>Get 5 more for 150 Stars</Button>}
       </div>
       {remainingAnalyses !== null && <div className="credit-balance">{remainingAnalyses} analysis credit{remainingAnalyses === 1 ? '' : 's'} remaining</div>}
@@ -424,7 +444,7 @@ function BrainStepWithAnalysis({ brain, updateDNA, setBrain, analyzeStyle, isAna
   </>;
 }
 
-function BrainStep({ brain, updateDNA, setBrain, planCharacterLimit, isPlanLoading, planError, planName }: { brain: { writing_dna: WritingDNA; content_types: string[] }; updateDNA: (patch: Partial<WritingDNA>) => void; setBrain: React.Dispatch<React.SetStateAction<{ writing_dna: WritingDNA; content_types: string[] }>>; planCharacterLimit: number | null; isPlanLoading: boolean; planError: string | null; planName: string | null }) {
+function BrainStep({ brain, channelPurpose, updateDNA, setBrain, planCharacterLimit, planEmailCharacterLimit, emailAllowance, isPlanLoading, planError, planName }: { brain: { writing_dna: WritingDNA; content_types: string[] }; channelPurpose: ChannelPurpose; updateDNA: (patch: Partial<WritingDNA>) => void; setBrain: React.Dispatch<React.SetStateAction<{ writing_dna: WritingDNA; content_types: string[] }>>; planCharacterLimit: number | null; planEmailCharacterLimit: number | null; emailAllowance: number | null; isPlanLoading: boolean; planError: string | null; planName: string | null }) {
   const dna = brain.writing_dna;
   const selectPostLength = (value: string) => {
     const selectedOption = POST_LENGTH_OPTIONS.find(({ characters }) => characters === Number(value));
@@ -445,6 +465,13 @@ function BrainStep({ brain, updateDNA, setBrain, planCharacterLimit, isPlanLoadi
   };
 
   const pollSamples = dna.sample_polls ?? [];
+  const emailSamples = dna.sample_emails ?? [];
+  const updateEmailSample = (sampleIndex: number, patch: Partial<EmailSample>) => {
+    const samples = [...emailSamples];
+    while (samples.length <= sampleIndex) samples.push({ subject: '', preview_text: '', body: '' });
+    samples[sampleIndex] = { ...samples[sampleIndex], ...patch };
+    updateDNA({ sample_emails: samples });
+  };
   const addPoll = () => updateDNA({ sample_polls: [...pollSamples, createEmptyQuizPoll()] });
   const removePoll = (pollIndex: number) => updateDNA({
     sample_polls: pollSamples.filter((_, index) => index !== pollIndex),
@@ -468,7 +495,7 @@ function BrainStep({ brain, updateDNA, setBrain, planCharacterLimit, isPlanLoadi
         <div className="chip-grid">{WRITING_STYLES.map((item) => <Chip key={item} label={item} selected={dna.personality.includes(item)} onClick={() => updateDNA({ personality: toggleValue(dna.personality, item) })} />)}</div>
       </FieldGroup>
     </> : <>
-      <FieldGroup title="Select content style" hint="Choose the kind of examples you want Automata to learn from.">
+      {channelPurpose !== 'email_marketing' && <FieldGroup title="Select content style" hint="Choose the kind of examples you want Automata to learn from.">
         <select
           aria-label="Training content style"
           value={dna.content_style ?? 'text_only'}
@@ -486,8 +513,20 @@ function BrainStep({ brain, updateDNA, setBrain, planCharacterLimit, isPlanLoadi
           <option value="text_only">Text only</option>
           <option value="quiz_polls">Quiz polls</option>
         </select>
-      </FieldGroup>
-      {dna.content_style === 'quiz_polls' ? (
+      </FieldGroup>}
+      {channelPurpose === 'email_marketing' ? (
+        <FieldGroup title="Show us how you write emails" hint="Add 3–5 real campaigns. Every example needs a subject, preview text, and email body.">
+          <div className="sample-list">{[0, 1, 2, 3, 4].map((index) => {
+            const sample = emailSamples[index] ?? { subject: '', preview_text: '', body: '' };
+            return <article className="quiz-poll-card" key={index}>
+              <strong>Email example {index + 1}{index > 2 ? ' (optional)' : ''}</strong>
+              <label>Subject<input value={sample.subject} onChange={(event) => updateEmailSample(index, { subject: event.target.value })} placeholder="A subject line from your campaign" /></label>
+              <label>Preview text<input value={sample.preview_text} onChange={(event) => updateEmailSample(index, { preview_text: event.target.value })} placeholder="The inbox preview text" /></label>
+              <label>Email body<textarea value={sample.body} onChange={(event) => updateEmailSample(index, { body: event.target.value })} placeholder="Paste the full email body" /></label>
+            </article>;
+          })}</div>
+        </FieldGroup>
+      ) : dna.content_style === 'quiz_polls' ? (
         <FieldGroup title="Quiz poll examples" hint="Add at least 3 examples. Choose the correct answer for each one.">
           <div className="quiz-poll-list">
             {pollSamples.map((poll, pollIndex) => (
@@ -577,7 +616,7 @@ function BrainStep({ brain, updateDNA, setBrain, planCharacterLimit, isPlanLoadi
       <div className="chip-grid">{FORMATTING.map((item) => <Chip key={item} label={item} selected={dna.formatting.includes(item)} onClick={() => updateDNA({ formatting: toggleValue(dna.formatting, item) })} />)}</div>
       <div className="form-grid">
         <label>Emoji usage<select value={dna.emoji_usage ?? ''} onChange={(event) => updateDNA({ emoji_usage: event.target.value })}><option value="">Choose</option><option>None</option><option>Minimal</option><option>Moderate</option><option>Heavy</option></select></label>
-        <label>Maximum post length<select
+        {channelPurpose === 'email_marketing' ? <div className="email-limit"><span>Maximum email length</span><strong>{isPlanLoading ? 'Loading…' : planEmailCharacterLimit === null ? 'Unavailable' : `${planEmailCharacterLimit.toLocaleString()} characters`}</strong></div> : <label>Maximum post length<select
           aria-label="Maximum post length"
           value={dna.post_length_characters ?? 750}
           disabled={isPlanLoading || planCharacterLimit === null}
@@ -588,10 +627,12 @@ function BrainStep({ brain, updateDNA, setBrain, planCharacterLimit, isPlanLoadi
               {characters.toLocaleString()} characters{characters > 750 ? ` — ${plan} plan` : ''}
             </option>
           ))}
-        </select></label>
+        </select></label>}
       </div>
       <p className="field-group__hint" role={planError ? 'alert' : undefined}>
-        {isPlanLoading ? 'Loading your plan access…' : planError ? `Could not load plan access: ${planError}` : planCharacterLimit === null ? 'Plan access is unavailable.' : `${planName} plan: posts are capped at ${planCharacterLimit.toLocaleString()} characters.`}
+        {channelPurpose === 'email_marketing'
+          ? isPlanLoading ? 'Loading your plan access…' : planError ? `Could not load plan access: ${planError}` : planEmailCharacterLimit === null || emailAllowance === null ? 'Email plan access is unavailable.' : `${planName} plan: up to ${planEmailCharacterLimit.toLocaleString()} characters and ${emailAllowance} emails per month.`
+          : isPlanLoading ? 'Loading your plan access…' : planError ? `Could not load plan access: ${planError}` : planCharacterLimit === null ? 'Plan access is unavailable.' : `${planName} plan: posts are capped at ${planCharacterLimit.toLocaleString()} characters.`}
       </p>
     </FieldGroup>
     <FieldGroup title="Content types">
@@ -613,12 +654,17 @@ function CtaStep({ cta, setCta }: { cta: { enabled: boolean; products: ProductOf
 
 function ActivateStep({ channel, identity, brain, cta, publishMode, setPublishMode, testPost, testTopic, setTestTopic, testContext, setTestContext, testType, setTestType, remainingTests, isTesting, generateTest, sendFeedback, feedbackStatus, isSendingFeedback, correctivePromptInput, setCorrectivePromptInput, sendCorrectivePrompt, removeCorrectivePrompt, isSendingCorrectivePrompt, removingCorrectiveIndex, correctivePromptStatus, purchaseCredits, purchasingCredits }: { channel: Channel; identity: IdentityProps['identity']; brain: { writing_dna: WritingDNA; content_types: string[] }; cta: { enabled: boolean; products: ProductOffer[] }; publishMode: 'approval' | 'auto'; setPublishMode: React.Dispatch<React.SetStateAction<'approval' | 'auto'>>; testPost: string; testTopic: string; setTestTopic: React.Dispatch<React.SetStateAction<string>>; testContext: string; setTestContext: React.Dispatch<React.SetStateAction<string>>; testType: string; setTestType: React.Dispatch<React.SetStateAction<string>>; remainingTests: number | null; isTesting: boolean; generateTest: () => Promise<void>; sendFeedback: (feedback: string) => Promise<void>; feedbackStatus: string | null; isSendingFeedback: boolean; correctivePromptInput: string; setCorrectivePromptInput: React.Dispatch<React.SetStateAction<string>>; sendCorrectivePrompt: () => Promise<void>; removeCorrectivePrompt: (index: number) => Promise<void>; isSendingCorrectivePrompt: boolean; removingCorrectiveIndex: number | null; correctivePromptStatus: { type: 'success' | 'error'; message: string } | null; purchaseCredits: (usageType: 'test_generation' | 'style_analysis') => Promise<void>; purchasingCredits: 'test_generation' | 'style_analysis' | null }) {
   const correctivePrompts = brain.writing_dna.corrective_prompts ?? [];
+  const purposeLabel: Record<ChannelPurpose, string> = {
+    telegram_marketing: 'Telegram Marketing',
+    whatsapp_marketing: 'WhatsApp Marketing',
+    email_marketing: 'Email Marketing',
+  };
   const handleCorrectiveSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     void sendCorrectivePrompt();
   };
 
-  return <section className="onboarding-section"><div className="section-intro"><span className="eyebrow">Part D</span><h1>Review and activate your AI manager</h1><p>Try the configured voice, choose publishing behavior, then activate automation.</p></div><FieldGroup title="Test your AI" hint={remainingTests === null ? 'Each test uses a limited allowance.' : `${remainingTests} test generation${remainingTests === 1 ? '' : 's'} remaining`}><div className="form-grid"><label>Content type<select value={testType} onChange={(e) => setTestType(e.target.value)}>{CONTENT_TYPES.map((type) => <option key={type}>{type}</option>)}</select></label><label>Topic<input value={testTopic} onChange={(e) => setTestTopic(e.target.value)} placeholder="A topic for this sample post" /></label></div><label>Optional context<textarea value={testContext} onChange={(e) => setTestContext(e.target.value)} placeholder="What should this sample emphasize?" /></label><div className="credit-actions"><Button variant="secondary" isLoading={isTesting} onClick={() => void generateTest()} disabled={!testTopic.trim() || remainingTests === 0} leftIcon={<Sparkles size={16} />}>Generate sample</Button>{remainingTests === 0 && <Button variant="primary" isLoading={purchasingCredits === 'test_generation'} onClick={() => void purchaseCredits('test_generation')}>Get 5 more for 150 Stars</Button>}</div>{testPost && <div className="test-post"><div className="test-post__label">Generated sample</div><div className="test-post__content">{testPost}</div><div className="feedback-row"><span>How does it feel?</span><button type="button" disabled={isSendingFeedback} onClick={() => void sendFeedback('Sounds like me')}>Sounds like me</button><button type="button" disabled={isSendingFeedback} onClick={() => void sendFeedback('Needs work')}>Needs work</button>{feedbackStatus && <strong className="feedback-status" role="status">{feedbackStatus}</strong>}</div></div>}</FieldGroup><FieldGroup title="Correct how your AI writes" hint="Send a corrective prompt telling the AI what to change. Every future sample and scheduled post will write like this."><form className="corrective-prompt-bar" onSubmit={handleCorrectiveSubmit}><input type="text" value={correctivePromptInput} onChange={(event) => setCorrectivePromptInput(event.target.value)} maxLength={1000} aria-label="Corrective writing prompt" placeholder="e.g. Never use hashtags, keep paragraphs short, end with a question..." disabled={isSendingCorrectivePrompt} /><Button type="submit" variant="primary" size="sm" isLoading={isSendingCorrectivePrompt} disabled={!correctivePromptInput.trim()} leftIcon={<Send size={15} />}>Send</Button></form>{correctivePromptStatus && <p className={`corrective-prompt-status is-${correctivePromptStatus.type}`} role={correctivePromptStatus.type === 'error' ? 'alert' : 'status'}>{correctivePromptStatus.message}</p>}{correctivePrompts.length > 0 && <ul className="corrective-prompt-list" aria-label="Active corrective writing prompts">{correctivePrompts.map((item, index) => <li key={`${index}-${item}`} className="corrective-prompt-item"><span>{item}</span><button type="button" disabled={removingCorrectiveIndex !== null} onClick={() => void removeCorrectivePrompt(index)} aria-label={`Remove corrective prompt ${index + 1}`}><Trash2 size={14} /></button></li>)}</ul>}</FieldGroup><div className="review-card"><ReviewRow label="Channel" value={channel.name} /><ReviewRow label="Niche" value={identity.niches.join(', ') || 'Not set'} /><ReviewRow label="Topics" value={identity.topics.join(', ') || 'Not set'} /><ReviewRow label="Audience" value={identity.audience.description || 'Not set'} /><ReviewRow label="Writing style" value={brain.writing_dna.tone.join(', ') || 'Sample-based'} /><ReviewRow label="Corrective rules" value={correctivePrompts.length ? `${correctivePrompts.length} active` : 'None yet'} /><ReviewRow label="Goals" value={identity.conversion_goals.join(', ') || 'Grow and engage'} /><ReviewRow label="CTA library" value={cta.enabled ? `${cta.products[0]?.name || 'Configured offer'}` : 'Skipped for now'} /></div><FieldGroup title="How should publishing work?"><div className="publish-options"><button className={publishMode === 'approval' ? 'is-selected' : ''} onClick={() => setPublishMode('approval')}><strong>Approve before publish</strong><span>Receive each generated draft and decide when it goes live.</span></button><button className={publishMode === 'auto' ? 'is-selected' : ''} onClick={() => setPublishMode('auto')}><strong>Auto publish</strong><span>Your AI publishes automatically according to the schedule.</span></button></div></FieldGroup><div className="activation-note"><Info size={18} /><span>Automata TG will only activate after the bot is an administrator with permission to post messages.</span></div></section>;
+  return <section className="onboarding-section"><div className="section-intro"><span className="eyebrow">Part D</span><h1>Review and activate your AI manager</h1><p>Try the configured voice, choose publishing behavior, then activate automation.</p></div><FieldGroup title="Test your AI" hint={remainingTests === null ? 'Each test uses a limited allowance.' : `${remainingTests} test generation${remainingTests === 1 ? '' : 's'} remaining`}><div className="form-grid"><label>Content type<select value={testType} onChange={(e) => setTestType(e.target.value)}>{CONTENT_TYPES.map((type) => <option key={type}>{type}</option>)}</select></label><label>Topic<input value={testTopic} onChange={(e) => setTestTopic(e.target.value)} placeholder="A topic for this sample" /></label></div><label>Optional context<textarea value={testContext} onChange={(e) => setTestContext(e.target.value)} placeholder="What should this sample emphasize?" /></label><div className="credit-actions"><Button variant="secondary" isLoading={isTesting} onClick={() => void generateTest()} disabled={!testTopic.trim() || remainingTests === 0} leftIcon={<Sparkles size={16} />}>Generate sample</Button>{remainingTests === 0 && <Button variant="primary" isLoading={purchasingCredits === 'test_generation'} onClick={() => void purchaseCredits('test_generation')}>Get 5 more for 150 Stars</Button>}</div>{testPost && <div className="test-post"><div className="test-post__label">Generated sample</div><div className="test-post__content">{testPost}</div><div className="feedback-row"><span>How does it feel?</span><button type="button" disabled={isSendingFeedback} onClick={() => void sendFeedback('Sounds like me')}>Sounds like me</button><button type="button" disabled={isSendingFeedback} onClick={() => void sendFeedback('Needs work')}>Needs work</button>{feedbackStatus && <strong className="feedback-status" role="status">{feedbackStatus}</strong>}</div></div>}</FieldGroup><FieldGroup title="Correct how your AI writes" hint={`Send a corrective prompt telling the AI what to change. Every future sample and scheduled ${identity.channel_purpose === 'email_marketing' ? 'email' : 'post'} will write like this.`}><form className="corrective-prompt-bar" onSubmit={handleCorrectiveSubmit}><input type="text" value={correctivePromptInput} onChange={(event) => setCorrectivePromptInput(event.target.value)} maxLength={1000} aria-label="Corrective writing prompt" placeholder="e.g. Never use hashtags, keep paragraphs short, end with a question..." disabled={isSendingCorrectivePrompt} /><Button type="submit" variant="primary" size="sm" isLoading={isSendingCorrectivePrompt} disabled={!correctivePromptInput.trim()} leftIcon={<Send size={15} />}>Send</Button></form>{correctivePromptStatus && <p className={`corrective-prompt-status is-${correctivePromptStatus.type}`} role={correctivePromptStatus.type === 'error' ? 'alert' : 'status'}>{correctivePromptStatus.message}</p>}{correctivePrompts.length > 0 && <ul className="corrective-prompt-list" aria-label="Active corrective writing prompts">{correctivePrompts.map((item, index) => <li key={`${index}-${item}`} className="corrective-prompt-item"><span>{item}</span><button type="button" disabled={removingCorrectiveIndex !== null} onClick={() => void removeCorrectivePrompt(index)} aria-label={`Remove corrective prompt ${index + 1}`}><Trash2 size={14} /></button></li>)}</ul>}</FieldGroup><div className="review-card"><ReviewRow label="Channel" value={channel.name} /><ReviewRow label="Channel purpose" value={purposeLabel[identity.channel_purpose]} /><ReviewRow label="Niche" value={identity.niches.join(', ') || 'Not set'} /><ReviewRow label="Topics" value={identity.topics.join(', ') || 'Not set'} /><ReviewRow label="Audience" value={identity.audience.description || 'Not set'} /><ReviewRow label="Writing style" value={brain.writing_dna.tone.join(', ') || 'Sample-based'} /><ReviewRow label="Corrective rules" value={correctivePrompts.length ? `${correctivePrompts.length} active` : 'None yet'} /><ReviewRow label="Goals" value={identity.conversion_goals.join(', ') || 'Grow and engage'} /><ReviewRow label="CTA library" value={cta.enabled ? `${cta.products[0]?.name || 'Configured offer'}` : 'Skipped for now'} /></div><FieldGroup title="How should publishing work?"><div className="publish-options"><button className={publishMode === 'approval' ? 'is-selected' : ''} onClick={() => setPublishMode('approval')}><strong>Approve before publish</strong><span>Receive each generated draft and decide when it goes live.</span></button><button className={publishMode === 'auto' ? 'is-selected' : ''} onClick={() => setPublishMode('auto')}><strong>Auto publish</strong><span>Your AI publishes automatically according to the schedule.</span></button></div></FieldGroup><div className="activation-note"><Info size={18} /><span>Automata TG will only activate after the bot is an administrator with permission to post messages.</span></div></section>;
 }
 
 function ReviewRow({ label, value }: { label: string; value: string }) { return <div className="review-row"><span>{label}</span><strong>{value}</strong></div>; }

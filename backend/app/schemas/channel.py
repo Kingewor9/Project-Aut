@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.channel import (
     AutomationStatus,
@@ -12,6 +12,7 @@ from app.models.channel import (
     ChannelBrain,
     ChannelRules,
     ChannelSchedule,
+    EmailSample,
     CTAConfig,
     ProductOffer,
     PublishMode,
@@ -46,11 +47,14 @@ class ChannelUpdateRequest(BaseModel):
 
 
 class IdentityOnboardingRequest(BaseModel):
-    niches: list[str] = []
-    topics: list[str] = []
-    audience: ChannelAudience = ChannelAudience()
-    conversion_goals: list[str] = []
-    rules: ChannelRules = ChannelRules()
+    channel_purpose: Literal[
+        "telegram_marketing", "whatsapp_marketing", "email_marketing"
+    ] = "telegram_marketing"
+    niches: list[str] = Field(default_factory=list)
+    topics: list[str] = Field(default_factory=list)
+    audience: ChannelAudience = Field(default_factory=ChannelAudience)
+    conversion_goals: list[str] = Field(default_factory=list)
+    rules: ChannelRules = Field(default_factory=ChannelRules)
     frequency: str = "daily"
     schedule: ChannelSchedule = ChannelSchedule()
 
@@ -61,7 +65,8 @@ class BrainOnboardingRequest(BaseModel):
 
 
 class StyleAnalysisRequest(BaseModel):
-    sample_posts: list[str]
+    sample_posts: list[str] = Field(default_factory=list)
+    sample_emails: list[EmailSample] = Field(default_factory=list)
 
 
 class StyleAnalysisResponse(WritingDNA):
@@ -106,6 +111,7 @@ class UsageSummary(BaseModel):
     posts_published: int
     posts_allowance: int
     month_key: str
+    content_unit: Literal["posts", "emails"] = "posts"
 
     @property
     def remaining(self) -> int:

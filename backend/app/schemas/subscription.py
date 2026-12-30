@@ -17,6 +17,8 @@ class SubscriptionResponse(BaseModel):
     max_channels: int
     posts_per_channel: int
     max_post_characters: int
+    emails_per_channel: int
+    max_email_characters: int
     price_stars: int
     price_label: str
     features: list[str]
@@ -38,6 +40,8 @@ class PlanResponse(BaseModel):
     max_channels: int
     posts_per_channel: int
     max_post_characters: int
+    emails_per_channel: int
+    max_email_characters: int
     price_stars: int
     price_label: str
     features: list[str]

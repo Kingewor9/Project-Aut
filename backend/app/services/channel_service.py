@@ -130,6 +130,7 @@ async def save_identity(
     channel = await get_channel(channel_id, user_id)
     brain = channel.brain.model_dump()
     brain.update({
+        "channel_purpose": data.channel_purpose,
         "niches": data.niches,
         "topics": data.topics,
         "audience": data.audience.model_dump(),
@@ -147,6 +148,13 @@ async def save_identity(
         }},
         return_document=True,
     )
+    plan = await subscription_service.get_user_plan(user_id)
+    allowance = (
+        plan.emails_per_channel
+        if data.channel_purpose == "email_marketing"
+        else plan.posts_per_channel
+    )
+    await usage_service.ensure_usage_record(user_id, channel_id, allowance)
     return _doc_to_model(doc)
 
 

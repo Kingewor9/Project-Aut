@@ -4,10 +4,11 @@ import { ProgressBar } from '@/components/ui/ProgressBar';
 interface UsageIndicatorProps {
   used: number;
   allowance: number;
+  contentUnit?: 'posts' | 'emails';
   className?: string;
 }
 
-export function UsageIndicator({ used, allowance, className = '' }: UsageIndicatorProps) {
+export function UsageIndicator({ used, allowance, contentUnit = 'posts', className = '' }: UsageIndicatorProps) {
   const pct = allowance > 0 ? Math.round((used / allowance) * 100) : 0;
 
   return (
@@ -22,7 +23,7 @@ export function UsageIndicator({ used, allowance, className = '' }: UsageIndicat
         }}
       >
         <span style={{ fontFamily: 'var(--font-mono)' }}>
-          {used} / {allowance} posts
+          {used} / {allowance} {contentUnit}
         </span>
         <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>{pct}%</span>
       </div>

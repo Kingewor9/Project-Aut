@@ -8,6 +8,8 @@ export interface Subscription {
   max_channels: number;
   posts_per_channel: number;
   max_post_characters: number;
+  emails_per_channel: number;
+  max_email_characters: number;
   price_stars: number;
   price_label: string;
   features: string[];
@@ -21,6 +23,8 @@ export interface Plan {
   max_channels: number;
   posts_per_channel: number;
   max_post_characters: number;
+  emails_per_channel: number;
+  max_email_characters: number;
   price_stars: number;
   price_label: string;
   features: string[];

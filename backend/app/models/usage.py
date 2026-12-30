@@ -26,6 +26,7 @@ class UsageModel(BaseModel):
     posts_generated: int = 0        # AI generations this month
     posts_published: int = 0        # Actually published to channel
     posts_allowance: int = 0        # Snapshot of plan allowance at record creation
+    emails_generated: int = 0       # Email generations this month
     test_generations: int = 0       # AI test-post generations used this month
     test_generation_bonus: int = 0  # Purchased AI test-post generations
     style_analyses: int = 0         # Analyze-my-post calls used this month

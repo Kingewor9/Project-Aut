@@ -53,6 +53,7 @@ export function ChannelCard({ channel }: ChannelCardProps) {
             <UsageIndicator
               used={channel.usage.posts_generated}
               allowance={channel.usage.posts_allowance}
+              contentUnit={channel.usage.content_unit}
             />
           )}
         </div>

@@ -86,24 +86,26 @@ async def increment_generated(
     channel_id: str,
     allowance: int,
     count: int = 1,
+    content_unit: str = "posts",
 ) -> UsageModel:
     """Atomically consume generation quota and increment posts_generated."""
     month_key = _current_month_key()
     now = datetime.now(timezone.utc)
     db = get_db()
+    usage_field = "emails_generated" if content_unit == "emails" else "posts_generated"
     doc = await db.usage.find_one_and_update(
         {
             "channel_id": channel_id,
             "month_key": month_key,
             "$expr": {
                 "$lte": [
-                    {"$add": ["$posts_generated", count]},
+                    {"$add": [{"$ifNull": [f"${usage_field}", 0]}, count]},
                     allowance,
                 ]
             },
         },
         {
-            "$inc": {"posts_generated": count},
+            "$inc": {"posts_generated": count, **({usage_field: count} if usage_field != "posts_generated" else {})},
             "$set": {
                 "user_id": user_id,
                 "posts_allowance": allowance,
@@ -122,12 +124,13 @@ async def increment_generated(
     )
     if doc is None:
         current = await get_usage(channel_id, month_key)
-        if current.posts_generated >= allowance:
+        generated = current.emails_generated if content_unit == "emails" else current.posts_generated
+        if generated >= allowance:
             raise UsageLimitException(
-                "This channel has reached its monthly AI post allowance. "
+                f"This channel has reached its monthly AI {content_unit[:-1] if content_unit.endswith('s') else content_unit} allowance. "
                 "Generation will resume when the next billing month begins."
             )
-        raise UsageLimitException("The requested generation would exceed the monthly AI post allowance.")
+        raise UsageLimitException(f"The requested generation would exceed the monthly AI {content_unit} allowance.")
     return _doc_to_model(doc)
 
 

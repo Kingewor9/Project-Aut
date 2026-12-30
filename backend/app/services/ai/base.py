@@ -24,6 +24,20 @@ class PollPayload:
 
 
 @dataclass
+class EmailPayload:
+    subject: str
+    preview_text: str
+    body: str
+
+    def as_text(self) -> str:
+        return (
+            f"Subject: {self.subject}\n"
+            f"Preview text: {self.preview_text}\n\n"
+            f"Email body:\n{self.body}"
+        )
+
+
+@dataclass
 class GenerationRequest:
     """All context needed to generate a Telegram post."""
     channel_name: str
@@ -38,6 +52,7 @@ class GenerationRequest:
     rules: str
     goals: str
     max_post_characters: int
+    channel_purpose: str = "telegram_marketing"
     extra_instructions: str = ""
     corrective_prompts: list[str] = field(default_factory=list)
 
@@ -49,6 +64,7 @@ class GenerationResult:
     model: str
     tokens_used: int = 0
     poll: Optional[PollPayload] = None
+    email: Optional[EmailPayload] = None
 
 
 class BaseAIProvider(ABC):

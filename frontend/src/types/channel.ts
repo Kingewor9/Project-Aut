@@ -1,4 +1,5 @@
 export interface ChannelBrain {
+  channel_purpose?: ChannelPurpose;
   niche?: string;
   topics: string[];
   audience_description?: string;
@@ -59,9 +60,18 @@ export interface WritingDNA {
   advanced_instructions?: string;
   corrective_prompts?: string[];
   sample_posts: string[];
+  sample_emails?: EmailSample[];
   sample_polls?: QuizPollExample[];
   style_analysis: Record<string, unknown>;
   style_analysis_status?: string;
+}
+
+export type ChannelPurpose = 'telegram_marketing' | 'whatsapp_marketing' | 'email_marketing';
+
+export interface EmailSample {
+  subject: string;
+  preview_text: string;
+  body: string;
 }
 
 export interface QuizPollExample {
@@ -106,6 +116,7 @@ export interface UsageSummary {
   posts_published: number;
   posts_allowance: number;
   month_key: string;
+  content_unit?: 'posts' | 'emails';
 }
 
 export interface Channel {

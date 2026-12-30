@@ -9,6 +9,8 @@ import type {
   CTAConfig,
   ProductOffer,
   WritingDNA,
+  EmailSample,
+  ChannelPurpose,
   ScheduledPost,
   TestGenerationResponse,
   StyleAnalysisResponse,
@@ -28,6 +30,7 @@ export const channelsApi = {
     client.post<ChannelResolveResponse>('/channels/resolve', { telegram_channel_id }).then((r) => r.data),
 
   saveIdentity: (id: string, payload: {
+    channel_purpose: ChannelPurpose;
     niches: string[];
     topics: string[];
     audience: ChannelAudience;
@@ -51,8 +54,8 @@ export const channelsApi = {
   activate: (id: string, publish_mode: 'approval' | 'auto'): Promise<Channel> =>
     client.post<Channel>(`/channels/${id}/onboarding/activate`, { publish_mode }).then((r) => r.data),
 
-  analyzeStyle: (id: string, sample_posts: string[]): Promise<StyleAnalysisResponse> =>
-    client.post<StyleAnalysisResponse>(`/channels/${id}/onboarding/analyze-style`, { sample_posts }).then((r) => r.data),
+  analyzeStyle: (id: string, samples: { sample_posts?: string[]; sample_emails?: EmailSample[] }): Promise<StyleAnalysisResponse> =>
+    client.post<StyleAnalysisResponse>(`/channels/${id}/onboarding/analyze-style`, samples).then((r) => r.data),
 
   testGeneration: (id: string, payload: { content_type: string; topic: string; context?: string }): Promise<TestGenerationResponse> =>
     client.post<TestGenerationResponse>(`/channels/${id}/onboarding/test-generation`, payload).then((r) => r.data),

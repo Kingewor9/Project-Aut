@@ -1,5 +1,6 @@
 import asyncio
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -73,6 +74,13 @@ def test_saving_post_length_above_plan_is_rejected(monkeypatch):
         pytest.fail("A post length above the current plan must not be saved")
 
     monkeypatch.setattr(channels_api, "get_user_plan", get_free_plan)
+    monkeypatch.setattr(
+        channels_api.channel_service,
+        "get_channel",
+        lambda *_args: asyncio.sleep(0, result=SimpleNamespace(
+            brain=SimpleNamespace(channel_purpose="telegram_marketing"),
+        )),
+    )
     monkeypatch.setattr(channels_api.channel_service, "save_brain", unexpected_save)
     request = BrainOnboardingRequest(
         writing_dna=WritingDNA(post_length_characters=1500),

@@ -9,15 +9,33 @@ from __future__ import annotations
 from app.services.ai.base import GenerationRequest
 
 
-def build_style_analysis_prompt(channel_name: str, sample_posts: list[str]) -> str:
+def build_style_analysis_prompt(
+    channel_name: str,
+    sample_posts: list[str],
+    channel_purpose: str = "telegram_marketing",
+) -> str:
         """Build a strict analysis prompt that turns examples into editable Writing DNA."""
         examples = "\n\n".join(
                 f"--- SAMPLE POST {index} ---\n{post.strip()}"
                 for index, post in enumerate(sample_posts, start=1)
         )
-        return f"""You are a writing-style analyst for a Telegram channel named \"{channel_name}\".
+        subject = (
+            "Analyze these email campaigns as an email-copywriting style analyst. "
+            "Pay particular attention to subject-line patterns, preview text, email openings, "
+            "body structure, persuasion, and calls to action."
+            if channel_purpose == "email_marketing"
+            else "Analyze the author's writing from the sample posts below."
+        )
+        writing_guidance = (
+            "Write new emails using the observed subject-line, preview-text, and body patterns. "
+            "Preserve the author's voice without copying a sample verbatim."
+            if channel_purpose == "email_marketing"
+            else "Write new posts using the observed patterns. Preserve the author's spacing, rhythm, and formatting. Never copy a sample verbatim."
+        )
+        content_unit = "emails" if channel_purpose == "email_marketing" else "posts"
+        return f"""You are a writing-style analyst for a channel named \"{channel_name}\".
 
-Analyze the author's writing from the sample posts below. Your job is to identify repeatable patterns, not to praise the author and not to rewrite the posts.
+{subject} Your job is to identify repeatable patterns, not to praise the author and not to rewrite the samples.
 
 Pay close attention to:
 - tone and emotional attitude
@@ -35,7 +53,7 @@ Pay close attention to:
 - level of formality
 - distinctive language patterns
 
-These findings will become direct instructions for another AI that must write new posts in the same voice without copying any sample word-for-word.
+These findings will become direct instructions for another AI that must write new {content_unit} in the same voice without copying any sample word-for-word.
 
 Return ONLY valid JSON. Do not use Markdown fences. Use exactly this shape:
 {{
@@ -51,7 +69,7 @@ Return ONLY valid JSON. Do not use Markdown fences. Use exactly this shape:
     \"emoji_usage\": \"...\",
     \"post_length\": \"short|medium|long\",
     \"cta_style\": \"...\",
-    \"advanced_instructions\": \"Write new posts using these observed patterns. Preserve the author's spacing, rhythm, and formatting. Never copy a sample verbatim.\",
+    \"advanced_instructions\": \"{writing_guidance}\",
     \"sample_posts\": [],
     \"style_analysis\": {{
         \"overall_voice\": \"...\",
@@ -68,7 +86,12 @@ Return ONLY valid JSON. Do not use Markdown fences. Use exactly this shape:
 {examples}"""
 
 
-def writing_dna_instructions(dna, legacy_personality: str | None = None) -> str:
+def writing_dna_instructions(
+    dna,
+    legacy_personality: str | None = None,
+    content_unit: str = "post",
+    max_characters: int | None = None,
+) -> str:
     """Turn structured Writing DNA into explicit instructions for post generation."""
     analysis = "\n".join(
         f"- {key.replace('_', ' ').title()}: {value}"
@@ -82,6 +105,17 @@ def writing_dna_instructions(dna, legacy_personality: str | None = None) -> str:
             for index, option in enumerate(poll.options)
         )
         for poll in dna.sample_polls
+    ) if content_unit == "post" else ""
+    length_instruction = (
+        f"Maximum email length: up to {max_characters} characters"
+        if content_unit == "email" and max_characters is not None
+        else f"Email length: {dna.post_length or dna.average_post_length}"
+        if content_unit == "email" and (dna.post_length or dna.average_post_length)
+        else f"Post length limit: up to {dna.post_length_characters} characters"
+        if dna.post_length_characters is not None
+        else f"Observed post length: {dna.post_length or dna.average_post_length}"
+        if (dna.post_length or dna.average_post_length)
+        else None
     )
     return "\n".join(filter(None, [
         f"Tone: {', '.join(dna.tone)}" if dna.tone else None,
@@ -89,13 +123,7 @@ def writing_dna_instructions(dna, legacy_personality: str | None = None) -> str:
         f"Vocabulary: {dna.vocabulary}" if dna.vocabulary else None,
         f"Sentence style: {dna.sentence_style}" if dna.sentence_style else None,
         f"Paragraph spacing: {dna.paragraph_structure}" if dna.paragraph_structure else None,
-        (
-            f"Post length limit: up to {dna.post_length_characters} characters"
-            if dna.post_length_characters is not None
-            else f"Observed post length: {dna.post_length or dna.average_post_length}"
-            if (dna.post_length or dna.average_post_length)
-            else None
-        ),
+        length_instruction,
         f"Hooks: {dna.hook_style}" if dna.hook_style else None,
         f"Formatting: {', '.join(dna.formatting)}" if dna.formatting else None,
         f"Emoji usage: {dna.emoji_usage}" if dna.emoji_usage else None,
@@ -108,13 +136,18 @@ def writing_dna_instructions(dna, legacy_personality: str | None = None) -> str:
 
 
 def build_prompt(req: GenerationRequest) -> str:
-    """Build the full system + user prompt for a Telegram post generation."""
+    """Build the full system + user prompt for channel content generation."""
 
     topics_str = ", ".join(req.topics) if req.topics else "general topics related to the channel"
     formats_str = ", ".join(req.post_formats) if req.post_formats else "text posts"
     cta_str = "\n".join(f"- {c}" for c in req.cta_library) if req.cta_library else "- None specified"
     poll_only = len(req.post_formats) == 1 and req.post_formats[0].strip().lower() == "poll"
+    email_only = req.channel_purpose == "email_marketing"
     output_instructions = (
+        """Return ONLY valid JSON with exactly these string fields:
+{"subject":"...","preview_text":"...","body":"..."}
+Write persuasive, reader-focused email copy. The subject and preview text must work together without repeating each other. The body must be a complete, ready-to-send email. Do not include Markdown fences or any text outside the JSON object."""
+        if email_only else
         """Return ONLY valid JSON with this exact shape:
 {"question":"...","options":["...","..."],"poll_type":"regular|quiz","is_anonymous":true,"allows_multiple_answers":false,"correct_option_id":null,"explanation":null}
 Choose the poll kind, anonymity, and whether multiple answers are allowed based on the user's prompt. Use poll_type=quiz and a zero-based correct_option_id only when the prompt calls for a quiz or a correct answer. For regular polls, correct_option_id and explanation must be null. Include 2-10 concise, distinct options. Do not include Markdown fences or any text outside the JSON object."""
@@ -136,12 +169,14 @@ Choose the poll kind, anonymity, and whether multiple answers are allowed based 
         corrective_section = (
             "\n## Corrective Writing Instructions (HIGHEST PRIORITY)\n"
             "The channel owner provided these direct corrections for how you must write.\n"
-            "Apply EVERY correction below on every generated post. If any earlier style setting conflicts with these corrections, follow these corrections (with later items taking precedence over earlier ones):\n"
+            "Apply EVERY correction below on every generated content item. If any earlier style setting conflicts with these corrections, follow these corrections (with later items taking precedence over earlier ones):\n"
             f"{numbered_corrections}\n"
         )
         corrective_requirement = "\n- Follow all Corrective Writing Instructions above strictly."
 
-    prompt = f"""You are the AI content manager for a Telegram channel called "{req.channel_name}".
+    output_type = "email campaign" if email_only else "Telegram channel publication"
+    role = "an expert email copywriter" if email_only else "the AI content manager"
+    prompt = f"""You are {role} for a channel called "{req.channel_name}".
 
 ## Channel Identity
 - **Niche**: {req.niche or "Not specified"}
@@ -155,7 +190,7 @@ Choose the poll kind, anonymity, and whether multiple answers are allowed based 
 ## Content Strategy
 {req.content_strategy or "Produce valuable, engaging content that the audience will find useful and shareable."}
 
-## Preferred Post Formats
+## Preferred {"Email" if email_only else "Post"} Formats
 {formats_str}
 
 ## Products & Offers
@@ -168,19 +203,18 @@ Choose the poll kind, anonymity, and whether multiple answers are allowed based 
 {req.rules or "No specific restrictions."}
 {corrective_section}
 ## Your Task
-Create ONE Telegram channel publication right now.
+Create ONE {output_type} right now.
 
 Requirements:
 - {output_instructions}
 - {f"Additional instructions: {req.extra_instructions}" if req.extra_instructions else "No additional instructions."}{corrective_requirement}
 - Match the channel's writing personality exactly.
-- Keep it appropriate for Telegram (paragraphs, emojis where fitting, no excessive length).
-- The final post must not exceed {req.max_post_characters} characters, including spaces, line breaks, and emojis.
-- Generate the post naturally from the channel context. Do not add unnecessary words simply to approach the limit.
+- {"The combined subject, preview text, and body must not exceed" if email_only else "The final post must not exceed"} {req.max_post_characters} characters, including spaces, line breaks, and emojis.
+- Generate the content naturally from the channel context. Do not add unnecessary words simply to approach the limit.
 - Include a relevant CTA from the library if appropriate.
-- The post should feel native to Telegram — NOT like a blog article or generic social media post.
-- Do NOT use markdown headers. Use plain text, line breaks, and emojis naturally.
+- {"Write like a skilled email copywriter, not a generic content writer. Include all three required email fields." if email_only else "The post should feel native to Telegram — NOT like a blog article or generic social media post."}
+- {"Use natural email formatting in the body." if email_only else "Do NOT use markdown headers. Use plain text, line breaks, and emojis naturally."}
 
-Write the post now:"""
+Write the content now:"""
 
     return prompt

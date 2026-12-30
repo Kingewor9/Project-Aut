@@ -15,7 +15,7 @@ from app.config.settings import settings
 from app.db.mongo import get_db
 from app.models.channel import ChannelModel
 from app.services import subscription_service, telegram_bot_service, usage_service
-from app.services.ai.base import GenerationRequest, GenerationResult, PollPayload
+from app.services.ai.base import EmailPayload, GenerationRequest, GenerationResult, PollPayload
 from app.services.ai.prompt_builder import writing_dna_instructions
 
 logger = logging.getLogger(__name__)
@@ -46,7 +46,9 @@ def build_generation_request(channel: ChannelModel, plan: Plan) -> GenerationReq
     brain = channel.brain
     dna = brain.writing_dna
     formats = brain.content_types or brain.post_formats
-    if dna.mode == "samples" and dna.content_style == "quiz_polls":
+    if brain.channel_purpose == "email_marketing":
+        formats = ["Email"]
+    elif dna.mode == "samples" and dna.content_style == "quiz_polls":
         formats = ["Poll"]
     elif dna.mode == "samples":
         formats = [post_format for post_format in formats if post_format.strip().lower() != "poll"]
@@ -66,9 +68,18 @@ def build_generation_request(channel: ChannelModel, plan: Plan) -> GenerationReq
         niche=", ".join(brain.niches) or brain.niche or "general",
         topics=brain.topics or ["general topics related to the channel"],
         audience=brain.audience.description or brain.audience_description or "the channel audience",
-        writing_personality=writing_dna_instructions(dna, brain.writing_personality),
+        writing_personality=writing_dna_instructions(
+            dna,
+            brain.writing_personality,
+            content_unit="email" if brain.channel_purpose == "email_marketing" else "post",
+            max_characters=plan.max_email_characters if brain.channel_purpose == "email_marketing" else None,
+        ),
         post_formats=formats,
-        content_strategy=brain.content_strategy or "Create a valuable, engaging scheduled channel post.",
+        content_strategy=brain.content_strategy or (
+            "Create a valuable, engaging scheduled email marketing campaign."
+            if brain.channel_purpose == "email_marketing"
+            else "Create a valuable, engaging scheduled channel post."
+        ),
         products_and_offers="; ".join(product.name for product in brain.products) or brain.products_and_offers or "None",
         cta_library=[
             cta.instruction or cta.destination_url or cta.type
@@ -76,7 +87,12 @@ def build_generation_request(channel: ChannelModel, plan: Plan) -> GenerationReq
         ] or brain.cta_library,
         rules=rules,
         goals=", ".join(brain.conversion_goals) or brain.goals or "Engage and grow the audience",
-        max_post_characters=get_post_character_limit(plan, dna.post_length_characters),
+        max_post_characters=(
+            plan.max_email_characters
+            if brain.channel_purpose == "email_marketing"
+            else get_post_character_limit(plan, dna.post_length_characters)
+        ),
+        channel_purpose=brain.channel_purpose,
         extra_instructions=dna.advanced_instructions or "",
         corrective_prompts=list(dna.corrective_prompts),
     )
@@ -143,14 +159,18 @@ async def process_scheduled_slot(channel: ChannelModel, scheduled_for: datetime)
 
     try:
         plan = await subscription_service.get_user_plan(channel.user_id)
-        await usage_service.ensure_usage_record(
-            channel.user_id, str(channel.id), plan.posts_per_channel
-        )
+        is_email = channel.brain.channel_purpose == "email_marketing"
+        allowance = plan.emails_per_channel if is_email else plan.posts_per_channel
+        content_unit = "emails" if is_email else "posts"
+        await usage_service.ensure_usage_record(channel.user_id, str(channel.id), allowance)
         from app.services.ai.gemini_provider import get_gemini_provider
 
         result = await get_gemini_provider().generate(build_generation_request(channel, plan))
         await usage_service.increment_generated(
-            channel.user_id, str(channel.id), plan.posts_per_channel
+            channel.user_id,
+            str(channel.id),
+            allowance,
+            content_unit=content_unit,
         )
         post_fields: dict[str, Any] = {
             "content": result.content,
@@ -161,6 +181,13 @@ async def process_scheduled_slot(channel: ChannelModel, scheduled_for: datetime)
         }
         if result.poll is not None:
             post_fields["poll"] = _poll_to_dict(result.poll)
+        if result.email is not None:
+            post_fields["email"] = {
+                "subject": result.email.subject,
+                "preview_text": result.email.preview_text,
+                "body": result.email.body,
+            }
+            post_fields["email_as_document"] = plan.id != "free"
         await db.scheduled_posts.update_one({"_id": post["_id"]}, {"$set": post_fields})
         post.update(post_fields)
 
@@ -317,6 +344,8 @@ async def publish_post(post: dict[str, Any]) -> None:
         post["telegram_channel_id"],
         post.get("content", ""),
         poll=poll,
+        email=EmailPayload(**post["email"]) if post.get("email") else None,
+        email_as_document=post.get("email_as_document", False),
     )
     if not result.get("ok"):
         raise RuntimeError(f"Telegram rejected the post: {result.get('description', 'unknown error')}")

@@ -132,10 +132,12 @@ async def save_brain(
     plan = await get_user_plan(str(current_user.id))
     selected_limit = body.writing_dna.post_length_characters
     if selected_limit is not None and get_post_character_limit(plan, selected_limit) != selected_limit:
-        raise HTTPException(
-            status_code=403,
-            detail=f"Your plan allows post lengths up to {plan.max_post_characters} characters",
-        )
+        channel = await channel_service.get_channel(channel_id, str(current_user.id))
+        if channel.brain.channel_purpose != "email_marketing":
+            raise HTTPException(
+                status_code=403,
+                detail=f"Your plan allows post lengths up to {plan.max_post_characters} characters",
+            )
     channel = await channel_service.save_brain(channel_id, str(current_user.id), body)
     return _to_response(channel)
 
@@ -147,11 +149,27 @@ async def analyze_style(
     current_user: UserModel = Depends(get_current_user),
 ):
     channel = await channel_service.get_channel(channel_id, str(current_user.id))
-    samples = [sample.strip() for sample in body.sample_posts if sample.strip()]
+    is_email = channel.brain.channel_purpose == "email_marketing"
+    if is_email:
+        emails = [
+            sample for sample in body.sample_emails
+            if sample.subject.strip() and sample.preview_text.strip() and sample.body.strip()
+        ]
+        samples = [
+            f"Subject: {sample.subject.strip()}\n"
+            f"Preview text: {sample.preview_text.strip()}\n"
+            f"Email body:\n{sample.body.strip()}"
+            for sample in emails
+        ]
+    else:
+        emails = []
+        samples = [sample.strip() for sample in body.sample_posts if sample.strip()]
     if len(samples) < 3:
-        raise HTTPException(status_code=422, detail="Add at least 3 non-empty posts for a reliable style analysis")
+        item = "complete email samples" if is_email else "non-empty posts"
+        raise HTTPException(status_code=422, detail=f"Add at least 3 {item} for a reliable style analysis")
     if len(samples) > 5:
         samples = samples[:5]
+        emails = emails[:5]
 
     try:
         from app.services.ai.gemini_provider import get_gemini_provider
@@ -159,7 +177,11 @@ async def analyze_style(
         remaining = max(0, settings.style_analysis_allowance - usage.style_analyses + usage.style_analysis_bonus)
         if remaining <= 0:
             raise HTTPException(status_code=429, detail="Your AI analysis allowance is exhausted")
-        prompt = build_style_analysis_prompt(channel.name, samples)
+        prompt = build_style_analysis_prompt(
+            channel.name,
+            samples,
+            channel.brain.channel_purpose,
+        )
         try:
             result = await get_gemini_provider().generate_text(
                 prompt,
@@ -212,7 +234,10 @@ async def analyze_style(
     except ValueError as exc:
         raise HTTPException(status_code=429, detail="Your AI analysis allowance is exhausted") from exc
     analysis.remaining_analyses = max(0, settings.style_analysis_allowance - updated_usage.style_analyses + updated_usage.style_analysis_bonus)
-    analysis.sample_posts = samples
+    if is_email:
+        analysis.sample_emails = emails
+    else:
+        analysis.sample_posts = samples
     return analysis
 
 
@@ -257,7 +282,12 @@ async def test_generation(
     dna = channel.brain.writing_dna
     plan = await get_user_plan(str(current_user.id))
     audience = channel.brain.audience.description or channel.brain.audience_description or "the channel audience"
-    writing_personality = _writing_dna_instructions(dna, channel.brain.writing_personality)
+    writing_personality = writing_dna_instructions(
+        dna,
+        channel.brain.writing_personality,
+        content_unit="email" if channel.brain.channel_purpose == "email_marketing" else "post",
+        max_characters=plan.max_email_characters if channel.brain.channel_purpose == "email_marketing" else None,
+    )
     rules = "\n".join(
         [*(f"Always: {item}" for item in channel.brain.rules.always_do), *(f"Never: {item}" for item in channel.brain.rules.never_do)]
     ) or channel.brain.rules_and_restrictions or "No additional rules"
@@ -268,13 +298,26 @@ async def test_generation(
             topics=[body.topic],
             audience=audience,
             writing_personality=writing_personality,
-            post_formats=channel.brain.content_types or channel.brain.post_formats,
-            content_strategy=f"Create a {body.content_type} post",
+            post_formats=(
+                ["Email"]
+                if channel.brain.channel_purpose == "email_marketing"
+                else channel.brain.content_types or channel.brain.post_formats
+            ),
+            content_strategy=(
+                f"Create a {body.content_type} email campaign"
+                if channel.brain.channel_purpose == "email_marketing"
+                else f"Create a {body.content_type} post"
+            ),
             products_and_offers="; ".join(product.name for product in channel.brain.products) or channel.brain.products_and_offers or "None",
             cta_library=[cta.instruction or cta.destination_url or cta.type for cta in channel.brain.ctas],
             rules=rules,
             goals=", ".join(channel.brain.conversion_goals) or channel.brain.goals or "Engage the audience",
-            max_post_characters=get_post_character_limit(plan, dna.post_length_characters),
+            max_post_characters=(
+                plan.max_email_characters
+                if channel.brain.channel_purpose == "email_marketing"
+                else get_post_character_limit(plan, dna.post_length_characters)
+            ),
+            channel_purpose=channel.brain.channel_purpose,
             extra_instructions=body.context or dna.advanced_instructions or "",
             corrective_prompts=list(dna.corrective_prompts),
         ))
@@ -379,11 +422,13 @@ def _to_response(channel, usage=None) -> ChannelResponse:
     from app.services.subscription_service import get_user_plan
     usage_summary = None
     if usage and usage.posts_allowance > 0:
+        is_email = channel.brain.channel_purpose == "email_marketing"
         usage_summary = UsageSummary(
-            posts_generated=usage.posts_generated,
+            posts_generated=usage.emails_generated if is_email else usage.posts_generated,
             posts_published=usage.posts_published,
             posts_allowance=usage.posts_allowance,
             month_key=usage.month_key,
+            content_unit="emails" if is_email else "posts",
         )
     return ChannelResponse(
         id=str(channel.id),

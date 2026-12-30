@@ -32,6 +32,12 @@ class WritingMode(str, Enum):
     SAMPLES = "samples"
 
 
+class ChannelPurpose(str, Enum):
+    TELEGRAM_MARKETING = "telegram_marketing"
+    WHATSAPP_MARKETING = "whatsapp_marketing"
+    EMAIL_MARKETING = "email_marketing"
+
+
 class QuizPollExample(BaseModel):
     question: str
     options: list[str] = Field(min_length=2, max_length=10)
@@ -46,6 +52,12 @@ class QuizPollExample(BaseModel):
         if self.correct_option_id >= len(self.options):
             raise ValueError("The correct answer must match one of the options")
         return self
+
+
+class EmailSample(BaseModel):
+    subject: str = ""
+    preview_text: str = ""
+    body: str = ""
 
 
 class ChannelAudience(BaseModel):
@@ -83,6 +95,7 @@ class WritingDNA(BaseModel):
     advanced_instructions: Optional[str] = None
     corrective_prompts: list[str] = Field(default_factory=list)
     sample_posts: list[str] = Field(default_factory=list)
+    sample_emails: list[EmailSample] = Field(default_factory=list)
     sample_polls: list[QuizPollExample] = Field(default_factory=list)
     style_analysis: dict[str, Any] = Field(default_factory=dict)
     style_analysis_status: Optional[str] = None
@@ -121,6 +134,7 @@ class ChannelBrain(BaseModel):
     Structured representation of everything the AI needs to know about the channel.
     These fields are collected during onboarding and editable in Channel Settings.
     """
+    channel_purpose: ChannelPurpose = ChannelPurpose.TELEGRAM_MARKETING
     niche: Optional[str] = None
     topics: list[str] = Field(default_factory=list)
     audience_description: Optional[str] = None

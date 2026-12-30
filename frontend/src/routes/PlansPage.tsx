@@ -71,6 +71,8 @@ export default function PlansPage() {
                   <span>{plan.max_channels} {plan.max_channels === 1 ? 'channel' : 'channels'}</span>
                   <span>{plan.posts_per_channel} posts / channel</span>
                   <span>{plan.max_post_characters.toLocaleString()} characters / post</span>
+                  <span>{plan.emails_per_channel} emails / channel</span>
+                  <span>{plan.max_email_characters.toLocaleString()} characters / email</span>
                 </div>
                 <ul>{plan.features.map((feature) => <li key={feature}><Check size={15} />{feature}</li>)}</ul>
                 <button className="plan-card__button" disabled={plan.is_current || isBusy} onClick={() => selectPlan(plan.id, plan.is_current)}>

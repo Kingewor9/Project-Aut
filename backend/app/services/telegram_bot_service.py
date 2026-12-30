@@ -9,7 +9,8 @@ from typing import Any, Optional
 import httpx
 
 from app.config.settings import settings
-from app.services.ai.base import PollPayload
+from app.services.ai.base import EmailPayload, PollPayload
+from app.services.ai.email_document import create_email_pdf
 
 logger = logging.getLogger(__name__)
 
@@ -98,8 +99,10 @@ async def publish_to_channel(
     text: str,
     parse_mode: str = "HTML",
     poll: PollPayload | None = None,
+    email: EmailPayload | None = None,
+    email_as_document: bool = False,
 ) -> dict[str, Any]:
-    """Publish AI-generated text or a structured poll to a Telegram channel."""
+    """Publish AI-generated text, an email document, or a structured poll."""
     if poll is not None:
         payload: dict[str, Any] = {
             "chat_id": channel_id,
@@ -114,6 +117,17 @@ async def publish_to_channel(
             if poll.explanation:
                 payload["explanation"] = poll.explanation
         result = await _call("sendPoll", payload)
+    elif email is not None and email_as_document:
+        result = await _send_document(
+            channel_id,
+            create_email_pdf(email),
+            "automata-email.pdf",
+        )
+    elif email is not None:
+        result = await _call("sendMessage", {
+            "chat_id": channel_id,
+            "text": email.as_text(),
+        })
     else:
         result = await _call("sendMessage", {
             "chat_id": channel_id,
@@ -123,6 +137,20 @@ async def publish_to_channel(
     if not result.get("ok"):
         raise RuntimeError(f"Telegram could not publish the post: {result.get('description', 'unknown error')}")
     return result
+
+
+async def _send_document(channel_id: str, document: bytes, filename: str) -> dict[str, Any]:
+    url = f"{TELEGRAM_API_BASE}{settings.telegram_bot_token}/sendDocument"
+    async with httpx.AsyncClient(timeout=30) as client:
+        response = await client.post(
+            url,
+            data={"chat_id": channel_id},
+            files={"document": (filename, document, "application/pdf")},
+        )
+        result = response.json()
+        if not result.get("ok"):
+            logger.error("Telegram API error (sendDocument): %s", result)
+        return result
 
 
 async def get_chat(channel_id: str) -> Optional[dict[str, Any]]:

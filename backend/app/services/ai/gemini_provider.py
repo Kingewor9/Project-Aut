@@ -9,7 +9,7 @@ import logging
 import google.generativeai as genai
 
 from app.config.settings import settings
-from app.services.ai.base import BaseAIProvider, GenerationRequest, GenerationResult, PollPayload
+from app.services.ai.base import BaseAIProvider, EmailPayload, GenerationRequest, GenerationResult, PollPayload
 from app.services.ai.prompt_builder import build_prompt
 
 logger = logging.getLogger(__name__)
@@ -28,6 +28,17 @@ class GeminiProvider(BaseAIProvider):
 
     async def generate(self, request: GenerationRequest) -> GenerationResult:
         content = await self.generate_text(build_prompt(request))
+        if request.channel_purpose == "email_marketing":
+            email = _enforce_email_character_limit(
+                _parse_email(content),
+                request.max_post_characters,
+            )
+            return GenerationResult(
+                content=email.as_text(),
+                provider=self.provider_name,
+                model=settings.gemini_model,
+                email=email,
+            )
         if _is_poll_only(request.post_formats):
             poll = _parse_poll(content)
             return GenerationResult(
@@ -89,6 +100,41 @@ def _enforce_character_limit(content: str, max_characters: int) -> str:
     shortened = content[:max_characters].rstrip()
     boundary = shortened.rfind(" ")
     return shortened[:boundary].rstrip() if boundary > 0 else shortened
+
+
+def _parse_email(raw: str) -> EmailPayload:
+    cleaned = raw.strip()
+    if "```" in cleaned:
+        parts = cleaned.split("```")
+        cleaned = next((part for part in parts if "{" in part), cleaned)
+        cleaned = cleaned.removeprefix("json").strip()
+    start, end = cleaned.find("{"), cleaned.rfind("}")
+    if start < 0 or end <= start:
+        raise ValueError("Gemini did not return an email JSON object")
+    data = json.loads(cleaned[start:end + 1])
+    if not isinstance(data, dict):
+        raise ValueError("Gemini email response was not an object")
+    fields = ("subject", "preview_text", "body")
+    values = {field: data.get(field) for field in fields}
+    if any(not isinstance(value, str) or not value.strip() for value in values.values()):
+        raise ValueError("Gemini email response must include subject, preview_text, and body")
+    return EmailPayload(**{field: value.strip() for field, value in values.items()})
+
+
+def _enforce_email_character_limit(email: EmailPayload, max_characters: int) -> EmailPayload:
+    """Keep the structured email within its plan limit without cutting its required fields."""
+    subject = email.subject[: min(200, max_characters)].rstrip()
+    preview_limit = max(0, min(300, max_characters - len(subject)))
+    preview_text = email.preview_text[:preview_limit].rstrip()
+    remaining = max_characters - len(subject) - len(preview_text)
+    body = email.body
+    if len(body) > remaining:
+        shortened = body[:remaining].rstrip()
+        boundary = shortened.rfind(" ")
+        body = shortened[:boundary].rstrip() if boundary > 0 else shortened
+    if not subject or not preview_text or not body:
+        raise ValueError("The plan character limit is too small for a complete email")
+    return EmailPayload(subject=subject, preview_text=preview_text, body=body)
 
 
 def _is_poll_only(post_formats: list[str]) -> bool:
