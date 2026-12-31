@@ -146,7 +146,7 @@ def build_prompt(req: GenerationRequest) -> str:
     output_instructions = (
         """Return ONLY valid JSON with exactly these string fields:
 {"subject":"...","preview_text":"...","body":"..."}
-Write persuasive, reader-focused email copy. The subject and preview text must work together without repeating each other. The body must be a complete, ready-to-send email. Do not include Markdown fences or any text outside the JSON object."""
+Write persuasive, reader-focused email copy. The preview_text must be 45 to 85 characters long, inclusive, and designed to appear next to the subject line in Gmail and mobile inboxes. Make it complement the subject by adding curiosity, urgency, or a specific benefit. Do not repeat any words from the subject line, and do not use a greeting such as "Hi [Name]". The body must be a complete, ready-to-send email. Do not include Markdown fences or any text outside the JSON object."""
         if email_only else
         """Return ONLY valid JSON with this exact shape:
 {"question":"...","options":["...","..."],"poll_type":"regular|quiz","is_anonymous":true,"allows_multiple_answers":false,"correct_option_id":null,"explanation":null}

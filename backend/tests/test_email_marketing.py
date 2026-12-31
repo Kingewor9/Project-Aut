@@ -76,6 +76,10 @@ def test_email_prompt_requires_subject_preview_body_and_keeps_corrections():
     assert '"preview_text":"..."' in prompt
     assert '"body":"..."' in prompt
     assert "expert email copywriter" in prompt
+    assert "45 to 85 characters long, inclusive" in prompt
+    assert "Gmail and mobile inboxes" in prompt
+    assert "Do not repeat any words from the subject line" in prompt
+    assert 'do not use a greeting such as "Hi [Name]"' in prompt
     assert "1. Use a personal opening" in prompt
     assert "must not exceed 1200 characters" in prompt
 
