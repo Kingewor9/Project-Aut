@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import json
 
+from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 
@@ -275,12 +276,18 @@ async def test_generation(
             raise HTTPException(status_code=503, detail="AI provider is not installed on the backend") from exc
         raise
     usage = await usage_service.get_usage(channel_id)
-    remaining = max(0, settings.test_generation_allowance - usage.test_generations + usage.test_generation_bonus)
+    plan = await get_user_plan(str(current_user.id))
+    is_free_plan = plan.id == "free"
+    free_test_limit = plan.max_total_test_posts or 5
+    remaining = (
+        max(0, free_test_limit - current_user.free_test_posts_used)
+        if is_free_plan
+        else max(0, settings.test_generation_allowance - usage.test_generations + usage.test_generation_bonus)
+    )
     if remaining <= 0:
         raise HTTPException(status_code=429, detail="Your onboarding test-generation allowance is exhausted")
 
     dna = channel.brain.writing_dna
-    plan = await get_user_plan(str(current_user.id))
     audience = channel.brain.audience.description or channel.brain.audience_description or "the channel audience"
     writing_personality = writing_dna_instructions(
         dna,
@@ -324,15 +331,44 @@ async def test_generation(
     except Exception as exc:
         logger.exception("Test generation failed for channel %s", channel_id)
         raise HTTPException(status_code=502, detail="Gemini could not generate content. Check the configured model and API key.") from exc
+    free_tests_remaining = None
+    if is_free_plan:
+        from pymongo import ReturnDocument
+
+        updated_user = await channel_service.get_db().users.find_one_and_update(
+            {
+                "_id": ObjectId(str(current_user.id)),
+                "$or": [
+                    {"free_test_posts_used": {"$lt": free_test_limit}},
+                    {"free_test_posts_used": {"$exists": False}},
+                ],
+            },
+            {"$inc": {"free_test_posts_used": 1}},
+            return_document=ReturnDocument.AFTER,
+        )
+        if not updated_user:
+            raise HTTPException(
+                status_code=429,
+                detail=f"Your {free_test_limit} Free test posts have been used",
+            )
+        free_tests_remaining = max(
+            0,
+            free_test_limit - updated_user.get("free_test_posts_used", free_test_limit),
+        )
     try:
         updated_usage = await usage_service.consume_onboarding_credit(
-            str(current_user.id), channel_id, "test_generations", "test_generation_bonus", settings.test_generation_allowance
+            str(current_user.id), channel_id, "test_generations", "test_generation_bonus",
+            free_test_limit if is_free_plan else settings.test_generation_allowance,
         )
     except ValueError as exc:
         raise HTTPException(status_code=429, detail="Your onboarding test-generation allowance is exhausted") from exc
     return TestGenerationResponse(
         content=result.content,
-        remaining_tests=max(0, settings.test_generation_allowance - updated_usage.test_generations + updated_usage.test_generation_bonus),
+        remaining_tests=(
+            free_tests_remaining
+            if free_tests_remaining is not None
+            else max(0, settings.test_generation_allowance - updated_usage.test_generations + updated_usage.test_generation_bonus)
+        ),
     )
 
 

@@ -34,6 +34,11 @@ async def get_or_create_user(telegram_user: dict[str, Any]) -> UserModel:
             "$set": update_fields,
             "$setOnInsert": {
                 "telegram_id": telegram_id,
+                "plan_tier": "free",
+                "plan_expires_at": None,
+                "reminder_sent_3d": False,
+                "last_tx_ref": None,
+                "free_test_posts_used": 0,
                 "created_at": now,
             },
         },

@@ -37,6 +37,25 @@ async def get_subscription(user_id: str, telegram_id: int | None = None) -> Subs
         upsert=True,
         return_document=True,
     )
+    users_collection = getattr(db, "users", None)
+    user = await users_collection.find_one(
+        {"telegram_id": telegram_id}
+        if telegram_id is not None
+        else {"_id": ObjectId(user_id)}
+    ) if users_collection is not None else None
+    if user:
+        pass_expiry = user.get("plan_expires_at")
+        if (
+            user.get("plan_tier") in {"starter", "pro", "agency"}
+            and pass_expiry is not None
+            and pass_expiry > now
+        ):
+            doc["plan_id"] = user["plan_tier"]
+            doc["status"] = SubscriptionStatus.ACTIVE
+            doc["expires_at"] = pass_expiry
+            doc["renews_at"] = pass_expiry
+            return _doc_to_model(doc)
+
     plan_access = settings.telegram_plan_access
     if plan_access:
         if telegram_id is None:
@@ -50,7 +69,17 @@ async def get_subscription(user_id: str, telegram_id: int | None = None) -> Subs
 
 
 async def get_user_plan(user_id: str) -> Plan:
-    sub = await get_subscription(user_id)
+    db = get_db()
+    users_collection = getattr(db, "users", None)
+    user = await users_collection.find_one({"_id": ObjectId(user_id)}) if users_collection is not None else None
+    now = datetime.now(timezone.utc)
+    if user and user.get("plan_tier") in {"starter", "pro", "agency"}:
+        expiry = user.get("plan_expires_at")
+        if expiry is not None and expiry > now:
+            return get_plan(user["plan_tier"])
+    sub = await get_subscription(user_id, user.get("telegram_id") if user else None)
+    if sub.expires_at is not None and sub.expires_at <= now:
+        return get_plan(DEFAULT_PLAN_ID)
     return get_plan(sub.plan_id)
 
 

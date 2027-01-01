@@ -51,9 +51,9 @@ def test_selected_post_length_is_included_in_writing_instructions():
     ("plan_id", "selected_limit", "expected_limit"),
     [
         ("free", 750, 750),
-        ("starter", 1500, 1500),
-        ("pro", 2500, 2500),
-        ("agency", 4000, 4000),
+        ("starter", 750, 750),
+        ("pro", 1500, 1500),
+        ("agency", 2500, 2500),
         ("free", 4000, 750),
     ],
 )

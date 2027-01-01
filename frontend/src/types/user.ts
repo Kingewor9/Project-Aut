@@ -1,3 +1,5 @@
+import type { PlanId } from './subscription';
+
 export interface User {
   id: string;
   telegram_id: number;
@@ -8,4 +10,6 @@ export interface User {
   language_code: string;
   display_name: string;
   is_admin?: boolean;
+  plan_tier?: PlanId;
+  plan_expires_at?: string | null;
 }

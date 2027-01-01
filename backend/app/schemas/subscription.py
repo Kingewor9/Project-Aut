@@ -21,6 +21,8 @@ class SubscriptionResponse(BaseModel):
     max_email_characters: int
     price_stars: int
     price_label: str
+    price_30_days_ngn: int = 0
+    price_90_days_ngn: int = 0
     features: list[str]
     renews_at: Optional[datetime]
     expires_at: Optional[datetime]
@@ -44,5 +46,7 @@ class PlanResponse(BaseModel):
     max_email_characters: int
     price_stars: int
     price_label: str
+    price_30_days_ngn: int = 0
+    price_90_days_ngn: int = 0
     features: list[str]
     is_current: bool = False

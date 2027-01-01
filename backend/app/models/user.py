@@ -4,7 +4,7 @@ User MongoDB document model.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Literal, Optional
 
 from bson import ObjectId
 from pydantic import BaseModel, Field
@@ -35,6 +35,11 @@ class UserModel(BaseModel):
     username: Optional[str] = None          # Telegram @username
     photo_url: Optional[str] = None         # Telegram profile image
     language_code: str = "en"              # Preferred language
+    plan_tier: Literal["free", "starter", "pro", "agency"] = "free"
+    plan_expires_at: Optional[datetime] = None
+    reminder_sent_3d: bool = False
+    last_tx_ref: Optional[str] = None
+    free_test_posts_used: int = 0
 
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

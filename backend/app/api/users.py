@@ -7,6 +7,7 @@ from app.api.deps import get_current_user
 from app.config.settings import settings
 from app.models.user import UserModel
 from app.services import user_service
+from datetime import datetime
 from pydantic import BaseModel
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -22,6 +23,8 @@ class UserResponse(BaseModel):
     language_code: str
     display_name: str
     is_admin: bool = False
+    plan_tier: str = "free"
+    plan_expires_at: datetime | None = None
 
 
 class UpdateLanguageRequest(BaseModel):
@@ -56,4 +59,6 @@ def _to_response(user: UserModel) -> UserResponse:
         language_code=user.language_code,
         display_name=user.display_name,
         is_admin=user.telegram_id in settings.admin_ids,
+        plan_tier=user.plan_tier,
+        plan_expires_at=user.plan_expires_at,
     )

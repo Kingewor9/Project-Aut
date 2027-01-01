@@ -15,7 +15,7 @@ from app.db.mongo import close_client
 from app.scheduling.scheduler import start_scheduler, stop_scheduler
 
 # Routers
-from app.api import users, channels, posts, subscriptions, config as config_router, admin
+from app.api import users, channels, posts, subscriptions, config as config_router, admin, payments
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -60,6 +60,19 @@ app.include_router(posts.router, prefix=API_PREFIX)
 app.include_router(subscriptions.router, prefix=API_PREFIX)
 app.include_router(config_router.router, prefix=API_PREFIX)
 app.include_router(admin.router, prefix=API_PREFIX)
+app.include_router(payments.router, prefix=API_PREFIX)
+app.add_api_route(
+    "/api/payments/initiate",
+    payments.initiate_payment,
+    methods=["POST"],
+    include_in_schema=False,
+)
+app.add_api_route(
+    "/api/webhooks/bachs",
+    payments.bachs_webhook,
+    methods=["POST"],
+    include_in_schema=False,
+)
 
 
 @app.get("/health")

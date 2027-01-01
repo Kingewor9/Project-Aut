@@ -62,7 +62,7 @@ export function PlanSummaryCard({ subscription }: PlanSummaryCardProps) {
           {subscription.plan_name}
         </span>
         <span style={{ fontSize: 'var(--text-xs)', color: 'rgba(255,255,255,0.65)' }}>
-          {subscription.max_channels} channels · {subscription.posts_per_channel} posts/mo
+          {subscription.max_channels} channels · {isFree ? '5 test posts total' : `${subscription.posts_per_channel} posts/mo`}
         </span>
       </div>
 

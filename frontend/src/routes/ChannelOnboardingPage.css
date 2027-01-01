@@ -102,6 +102,8 @@
 .field-group__heading h2 { margin: 0 0 4px; font-size: var(--text-md); }
 .field-group label { display: flex; flex-direction: column; gap: var(--space-2); color: var(--color-text-secondary); font-size: var(--text-sm); font-weight: 600; }
 .field-group__hint { margin: 0; color: var(--color-text-secondary); font-size: var(--text-xs); line-height: 1.45; }
+.plan-limit-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-text-secondary); font-size: var(--text-sm); }
+.plan-limit-notice button { padding: 0; background: none; color: var(--color-accent); font: inherit; font-weight: 700; text-decoration: underline; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 .field-group input, .field-group textarea, .field-group select {
   width: 100%; box-sizing: border-box; padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-text-primary); font: inherit; outline: none;

@@ -204,6 +204,11 @@ async def activate_channel(
     channel_id: str, user_id: str, data: ActivationRequest
 ) -> ChannelModel:
     channel = await get_channel(channel_id, user_id)
+    plan = await subscription_service.get_user_plan(user_id)
+    if data.publish_mode.value == "auto" and not plan.allow_auto_publish:
+        if plan.allow_scheduling:
+            raise PlanLimitException(f"Your {plan.name} plan supports review-before-post mode only.")
+        raise PlanLimitException("Your Free plan supports manual generation only.")
     brain = channel.brain
     if not brain.niches or not brain.topics or not brain.audience.description:
         raise ConflictException("Complete channel identity before activating AI")
@@ -225,7 +230,7 @@ async def activate_channel(
         {"_id": ObjectId(channel_id), "user_id": user_id},
         {"$set": {
             "publish_mode": data.publish_mode,
-            "automation_status": "active",
+            "automation_status": "active" if plan.allow_scheduling else "inactive",
             "is_bot_admin": True,
             "is_active": True,
             "updated_at": datetime.now(timezone.utc),

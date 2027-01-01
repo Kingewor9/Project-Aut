@@ -160,6 +160,18 @@ async def process_scheduled_slot(channel: ChannelModel, scheduled_for: datetime)
     try:
         plan = await subscription_service.get_user_plan(channel.user_id)
         is_email = channel.brain.channel_purpose == "email_marketing"
+        if not plan.allow_scheduling or (
+            channel.publish_mode == "auto" and not plan.allow_auto_publish
+        ):
+            await db.scheduled_posts.update_one(
+                {"_id": post["_id"]},
+                {"$set": {
+                    "status": "skipped",
+                    "skip_reason": "The current plan does not allow scheduled publishing",
+                    "updated_at": datetime.now(timezone.utc),
+                }},
+            )
+            return
         allowance = plan.emails_per_channel if is_email else plan.posts_per_channel
         content_unit = "emails" if is_email else "posts"
         await usage_service.ensure_usage_record(channel.user_id, str(channel.id), allowance)

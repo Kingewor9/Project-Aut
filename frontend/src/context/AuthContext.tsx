@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState, ReactNode } from 'react';
 import { usersApi } from '@/api/users';
 import type { User } from '@/types/user';
 import { expandWebApp, readyWebApp } from '@/lib/telegram';
@@ -22,7 +22,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchUser = async () => {
+  const fetchUser = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
@@ -33,14 +33,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     // Initialize Telegram Mini App
     readyWebApp();
     expandWebApp();
-    fetchUser();
-  }, []);
+    void fetchUser();
+  }, [fetchUser]);
 
   return (
     <AuthContext.Provider value={{ user, isLoading, error, refetch: fetchUser }}>

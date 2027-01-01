@@ -50,10 +50,16 @@ class FakeFeedbackCollection:
         return SimpleNamespace(inserted_id=ObjectId())
 
 
+class FakeUsersCollection:
+    async def find_one_and_update(self, *_args, **_kwargs):
+        return {"free_test_posts_used": 1}
+
+
 class FakeDatabase:
     def __init__(self, channel_doc):
         self.channels = FakeChannelsCollection(channel_doc)
         self.generation_feedback = FakeFeedbackCollection()
+        self.users = FakeUsersCollection()
 
 
 def _make_channel_doc(user_id: str, corrective_prompts=None):
@@ -278,6 +284,7 @@ def test_scheduled_and_test_generation_include_corrective_prompts(monkeypatch):
 
     monkeypatch.setattr(gemini_module, "get_gemini_provider", lambda: FakeGeminiProvider())
     monkeypatch.setattr(channels_api.channel_service, "get_channel", fake_get_channel)
+    monkeypatch.setattr(channels_api.channel_service, "get_db", lambda: FakeDatabase(channel_doc))
     monkeypatch.setattr(channels_api.usage_service, "get_usage", fake_get_usage)
     monkeypatch.setattr(channels_api, "get_user_plan", fake_get_plan)
     monkeypatch.setattr(channels_api.usage_service, "consume_onboarding_credit", fake_consume)

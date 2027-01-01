@@ -20,6 +20,16 @@ async def create_indexes() -> None:
         IndexModel([("telegram_id", ASCENDING)], unique=True),
         IndexModel([("username", ASCENDING)]),
     ])
+    await db.users.update_many(
+        {"plan_tier": {"$exists": False}},
+        {"$set": {
+            "plan_tier": "free",
+            "plan_expires_at": None,
+            "reminder_sent_3d": False,
+            "last_tx_ref": None,
+            "free_test_posts_used": 0,
+        }},
+    )
 
     # ── channels ───────────────────────────────────────────────────────────
     await db.channels.create_indexes([
@@ -32,6 +42,13 @@ async def create_indexes() -> None:
     await db.subscriptions.create_indexes([
         IndexModel([("user_id", ASCENDING)], unique=True),
         IndexModel([("plan_id", ASCENDING)]),
+    ])
+
+    await db.transactions.create_indexes([
+        IndexModel([("tx_ref", ASCENDING)], unique=True),
+        IndexModel([("checkout_id", ASCENDING)], unique=True, sparse=True),
+        IndexModel([("telegram_id", ASCENDING), ("created_at", DESCENDING)]),
+        IndexModel([("status", ASCENDING), ("created_at", ASCENDING)]),
     ])
 
     # ── usage ──────────────────────────────────────────────────────────────
